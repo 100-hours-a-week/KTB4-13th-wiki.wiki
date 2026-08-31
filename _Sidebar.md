@@ -15,3 +15,22 @@
 - [[스프린트 백로그|Sprint‐Backlog]]
 
 </details>
+
+<details>
+<summary>설계 과제 · AI</summary>
+
+- [모델 API 설계](모델-API-설계)
+- [모델 추론 성능 최적화](모델-추론-성능-최적화)
+- [서비스 아키텍처 모듈화](서비스-아키텍처-모듈화)
+
+</details>
+
+<details>
+<summary>설계 과제 · 풀스택</summary>
+
+</details>
+
+<details>
+<summary>설계 과제 · 클라우드</summary>
+
+</details>
