@@ -1,4 +1,4 @@
-# 북적북적
+# 📚 북적북적
 
 ### 프로젝트 기간: 2026.08.24 ~ 2026.11.17 <br>
 ### [서비스 바로가기](your-link)
@@ -160,7 +160,7 @@
 <br>
 
 ## API 명세서
-- [Google Sheet](#)
+- [Google Sheet](https://docs.google.com/spreadsheets/d/1QQxrlM8zeX3kVMFZFrhvxH9OO-CMwRqMXuAaYZi25_I/edit?usp=sharing)
 
 <br>
 
