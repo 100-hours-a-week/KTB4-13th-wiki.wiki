@@ -3,6 +3,7 @@
 - [[홈|Home]]
 - [[프론트엔드 위키|Frontend-Wiki]]
 - [[백엔드 위키|Backend-Wiki]]
+- [[클라우드 위키|Cloud-Wiki]]
 
 <details>
 <summary>애자일</summary>
@@ -32,6 +33,5 @@
 
 <details>
 <summary>설계 과제 · 클라우드</summary>
-- [[클라우드 위키|Cloud-Wiki]]
 
 </details>
