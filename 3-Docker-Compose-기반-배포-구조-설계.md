@@ -266,3 +266,5 @@ ai:abc1234
 이전 배포 이미지를 일부 유지하여 문제가 발생하면 직전 버전으로 되돌릴 수 있도록 구성합니다.
 
 태그 불변성, Digest 고정 및 자동 이미지 정리 정책은 빠른 배포를 위해 초기 POC에서 제외합니다.
+
+<img alt="아키텍처2" src="https://github.com/user-attachments/assets/79bcdcd4-10ae-4a0e-ab98-74fe23e0a782" />
