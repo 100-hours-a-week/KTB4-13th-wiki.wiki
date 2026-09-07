@@ -8,46 +8,65 @@
 4. API 호출 예시와 예시 응답
 5. 공통 규약
 
+## 용어
+
+| 용어                                 | 뜻                                                                           |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| **턴(turn)**                        | 사용자 메시지 한 번과 그에 대한 응답 한 번. 텍스트 턴 = 글, 이미지 턴 = 사진                            |
+| **spec(추천 조건)**                    | 챗봇이 지금까지 파악한 추천 조건. 6개 키를 가진 객체다. 서버가 대화를 저장하지 않으므로 클라이언트가 매번 함께 보내고 돌려받는다  |
+| **공통 응답 형식(envelope)**             | 모든 응답을 같은 모양으로 감싼다 — `{ message, data }`                                    |
+| **커서(cursor)**                     | 목록에서 “여기까지 봤다”를 가리키는 표식. 서버가 만들어 주며 클라이언트는 내용을 해석하지 않고 그대로 되돌려 보낸다          |
+| **캐시(cache)**                      | 한 번 만든 추천 이유를 저장해 두고 다시 쓰는 것. 저장된 게 있으면 그대로 반환하고, 없을 때만 새로 만든다              |
+| **idempotency key(멱등 키)**          | 같은 요청이 재시도로 두 번 와도 한 번만 실행되게 하는 키                                           |
+| **축소 응답(degraded)**                | 일부 기능이 죽었을 때 에러를 내지 않고 **기능을 줄여서라도 정상(200)으로 응답**하는 것. `X-Degraded` 헤더로 알린다 |
+| **upstream(업스트림)**                 | AI 서버가 호출하는 외부 모델 서비스(LLM·임베딩)                                              |
+| **embedding(임베딩)**                 | 텍스트를 벡터로 바꾼 것. 검색·추천의 유사도 계산 재료                                             |
+| **centroid**                       | 사용자 취향을 대표하는 벡터(좋아한 책·태그·기억 벡터의 가중평균)                                       |
+| **근거 검증(grounding)**               | 답변에 들어간 가격·재고 같은 숫자를 **tool 실행 결과에서만** 가져왔는지 확인하는 것. AI가 지어내지 못하게 막는 장치다    |
+| **지시 표현 해석(reference resolution)** | “이거”·“1번” 같은 말이 어느 책을 가리키는지 찾아내는 것                                          |
+| **Pre-signed URL**                 | 만료 시간이 있는 임시 접근 URL. 이미지 업로드에 사용                                            |
+| **tool**                           | AI가 BE에 요청하는 기능 단위(장바구니 담기 등). V2 쇼핑 에이전트 전용                                |
+
 ---
 
 ## **1. 엔드포인트 목록**
 
-**BE → AI** — 백엔드가 호출한다.
+**BE → AI** — 백엔드가 호출한다.
 
-| **#** | **메서드·경로**                          | **기능**                                                                    | **버전**        |
-| ----- | ----------------------------------- | ------------------------------------------------------------------------- | ------------- |
-| ①     | `POST /search`                      | AI 검색 — 하이브리드(키워드+벡터), 화면 지정 필터·정렬, 0건 fallback                           | V1            |
-| ②     | `POST /embeddings`                  | 텍스트 임베딩 — 검색 쿼리·도서 문서 공용 (내부 전용)                                          | V1            |
-| ③     | `POST /recommendations/chat`        | 대화형 추천 1턴 — 질의 해석, spec 갱신, 카드 최대 3장. **(V2)** 사진이 첨부되면 같은 턴에서 표지 인식(VLM) | V1 (이미지 턴 V2) |
-| ④     | `POST /recommendations/feed`        | 개인화 추천 목록 — 홈 “이런 책 어때요?”                                                 | V1            |
-| ⑤     | `POST /books/{bookId}/match-reason` | 도서 상세의 추천 이유 (캐시 우선)                                                      | V1            |
-| ⑥     | `POST /preferences/extractions`     | 야간 배치 — 종료된 대화 세션에서 취향 기억 추출 (동의자만)                                       | V2            |
-| ⑦     | `POST /preferences/profile`         | 온보딩 응답·기억 → 취향 프로필(centroid) 생성·재계산                                       | V1            |
-| ⑧     | `POST /agent/act`                   | 쇼핑 에이전트 턴 — tool 실행                                                       | V2            |
-| ⑨     | `GET /health`                       | 구성 요소별 상태 점검                                                              | 공통            |
+|**#**|**메서드·경로**|**기능**|**버전**|
+|---|---|---|---|
+|①|`POST /search`|검색어로 책을 찾는다. 키워드 검색과 의미(벡터) 검색을 합쳐 순위를 매긴다. 결과가 0건이면 “챗봇에게 물어볼까요?” 신호를 함께 준다|V1|
+|②|`POST /embeddings`|글을 벡터로 바꾼다. 검색어와 도서 정보 모두 이 API를 쓴다(내부 전용)|V1|
+|③|`POST /recommendations/chat`|챗봇이 대화로 책을 추천한다. 사용자 메시지를 읽어 추천 조건을 갱신하고 카드를 최대 3장 준다. **(V2)** 사진을 보내면 같은 요청에서 표지를 인식한다|V1 (이미지 턴 V2)|
+|④|`POST /recommendations/feed`|취향에 맞는 책 목록을 만든다. 홈 “이런 책 어때요?” 화면이 쓴다|V1|
+|⑤|`POST /books/{bookId}/match-reason`|“왜 이 책을 추천했는지”를 도서 상세용으로 길게 쓴다. 한 번 만든 이유는 저장해 두고 다시 쓴다|V1|
+|⑥|`POST /preferences/extractions`|밤에 한 번, 그날 끝난 대화에서 취향을 뽑아낸다(동의한 사용자만)|V2|
+|⑦|`POST /preferences/profile`|온보딩 답변과 취향 기억으로 그 사람의 취향 프로필을 만든다. 바뀔 때마다 처음부터 다시 만든다|V1|
+|⑧|`POST /agent/act`|대화로 장바구니를 다룬다. “담아줘” 같은 말을 읽고 백엔드 기능(tool)을 대신 실행한다|V2|
+|⑨|`GET /health`|서버가 살아 있는지, 어느 부분이 죽었는지 알려준다|공통|
 
-**AI → BE** — 반대 방향은 엔드포인트가 아니라 **tool**이다 (V2 쇼핑 에이전트 전용).
+**AI → BE** — 반대 방향은 엔드포인트가 아니라 **tool**이다 (V2 쇼핑 에이전트 전용).
 
-| **tool**          | **기능**                                     | **성격**                   | **제약**                |
-| ----------------- | ------------------------------------------ | ------------------------ | --------------------- |
-| `cart.add`        | 장바구니 담기                                    | **쓰기**                   | 멱등키 필수. BE가 재고·권한 재검증 |
-| `cart.update`     | 장바구니 수량 변경·항목 삭제(수량 0 = 삭제)                | **쓰기**                   | 멱등키 필수. 본인 장바구니만      |
-| `cart.view`       | 장바구니 목록 요약(썸네일·수량·합계)                      | 읽기                       | 본인만                   |
-| `order.preview` | 구매 직전 주문 초안 요약(수량·배송지·결제수단·금액). **주문을 생성하지 않는다** | 읽기 | 본인만. [주문하기]는 결제 화면으로 이동만 |
-| `inventory.check` | 재고 조회                                      | 읽기                       | —                     |
-| `delivery.track`  | 배송 조회                                      | 읽기                       | 본인 주문만                |
-| `book.detail`     | 도서 메타 조회(가격·별점·재고·간단 소개) — 비교·담기 발화의 수치 근거 | 읽기                       | —                     |
+|**tool**|**기능**|**성격**|**제약**|
+|---|---|---|---|
+|`cart.add`|장바구니 담기|**쓰기**|멱등 키 필수. 재고·권한은 BE가 다시 확인|
+|`cart.update`|장바구니 수량 변경·삭제(수량 0 = 삭제)|**쓰기**|멱등 키 필수. 본인 장바구니만|
+|`cart.view`|장바구니 목록 요약(썸네일·수량·합계)|읽기|본인만|
+|`order.preview`|구매 직전 주문 요약(수량·배송지·결제수단·금액). **주문을 만들지는 않음**|읽기|본인만. [주문하기]는 결제 화면으로 이동만|
+|`inventory.check`|재고 조회|읽기|—|
+|`delivery.track`|배송 조회|읽기|본인 주문만|
+|`book.detail`|도서 정보 조회(가격·별점·재고·소개) — 비교·담기 요청에서 수치 근거로 씀|읽기|—|
 
-- **`recommendations.candidates`는 BE tool이 아니다.** ⑧이 선택형(“예산 안에서 N권”) 후보를 만들 때 쓰는 **AI 서버 내부 모듈**이며, ④와 같은 채점 로직을 재사용한다. `tool_calls[]`에는 감사(audit)를 위해 기록되지만 BE로 나가는 호출은 아니다.
-- **인증** — AI→BE tool 호출은 방향 전용 서비스 토큰으로 인증하고(§5), **소유권은 BE가 `user_id` 기준으로 tool마다 재확인**한다. “본인만”·“본인 주문만”은 그 재확인을 뜻한다.
+- **`recommendations.candidates`는 BE tool이 아니다.** 쇼핑 에이전트가 “예산 안에서 N권” 같은 요청에서 후보를 고를 때 쓰는 AI 서버 안의 모듈이고, 홈 피드와 같은 점수 계산을 재사용한다. `tool_calls[]`에 기록은 되지만 BE로 나가는 호출은 아니다.
+- **인증** — AI→BE tool 호출은 방향 전용 서비스 토큰으로 인증하고, 누구 장바구니인지는 BE가 `user_id`로 tool마다 다시 확인한다. “본인만”·“본인 주문만”은 그 확인을 뜻한다.
 
 ---
 
 ## **2. 입력·출력 형식 명세**
 
-### **① AI 검색 — `POST /search`**
+### **① AI 검색 — `POST /search`**
 
-> 키워드와 벡터 유사도를 RRF로 합쳐 검색한다. LLM을 쓰지 않으며, 필터·정렬은 화면에서 고른 값만 적용한다.
+> 키워드 검색과 의미(벡터) 검색을 각각 돌린 뒤 두 순위를 합쳐(RRF) 최종 순위를 만든다. **LLM은 쓰지 않는다.** 필터와 정렬은 사용자가 화면에서 고른 값을 그대로 적용한다.
 
 #### **입력**
 
@@ -62,15 +81,15 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`query`|string|✅|검색어. 1–200자. 위반 시 400|
-|`filters`|object|—|화면에서 사용자가 고른 필터|
+|`query`|string|✅|검색어. 1–200자|
+|`filters`|object|—|화면에서 사용자가 고른 필터. 검색어에서 조건을 추측하지 않고 이 값만 씀|
 |`filters.category`|string|—|카테고리명|
-|`filters.price_min` · `.price_max`|int|—|판매가 구간(원)|
-|`filters.pub_year_from` · `.pub_year_to`|int|—|출간연도 구간|
+|`filters.price_min` · `.price_max`|int|—|판매가 구간(원)|
+|`filters.pub_year_from` · `.pub_year_to`|int|—|출간연도 구간|
 |`filters.in_stock_only`|bool|—|품절 도서 제외|
-|`sort`|enum|—|`relevance`(기본) · `newest` · `price_asc` · `price_desc` · `popular`|
-|`cursor`|string?|—|직전 응답의 `next_cursor`를 그대로 싣는다. 첫 요청은 생략. 30분 만료(§5)|
-|`size`|int|—|페이지 크기. 기본 15, **최대 50**. 50 초과는 400 `invalid_request`(§5)|
+|`sort`|enum|—|`relevance`(기본, 관련도) · `newest` · `price_asc` · `price_desc` · `popular`(24시간 판매·조회 집계)|
+|`cursor`|string?|—|페이지 커서. 직전 응답의 `next_cursor`를 그대로 싣는다. 첫 턴은 생략. 30분 지나면 만료|
+|`size`|int|—|한 페이지 개수. 기본 15, 최대 50|
 
 #### **출력 (200)**
 
@@ -84,7 +103,7 @@
     "fallback": null } }
 ```
 
-**0건 응답** — “추천에게 물어보기” 배너 신호. 자동 전환하지 않고 제안만 한다.
+**0건 응답** — “추천에게 물어보기” 배너 신호. 자동 전환하지 않고 제안만 한다.
 
 ```json
 { "message": "search_success",
@@ -96,36 +115,36 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`results`|object[]|검색 결과 목록. 없으면 `[]`|
-|`results[].book_id`|int|커머스 도서 PK|
-|`results[].title` · `.author` · `.publisher`|string|제목 · 저자 · 출판사|
+|`results`|object[]|검색 결과. 없으면 `[]`|
+|`results[].book_id`|int|도서 ID|
+|`results[].title` · `.author` · `.publisher`|string|제목 · 저자 · 출판사|
 |`results[].price`|int|판매가(원). 할인 적용 후|
 |`results[].in_stock`|bool|재고 여부|
 |`results[].cover_url`|string|표지 이미지 URL|
-|`next_cursor`|string?|다음 페이지 커서. 마지막이면 `null`. 다음 요청의 `cursor`에 그대로 싣는다|
-|`fallback`|object?|0건일 때만 채워진다. 그 외에는 `null`|
-|`fallback.message`|string|배너 문구. 배너를 누르면 AI 추천 챗봇(SEARCH-001)으로 이동한다|
+|`next_cursor`|string?|다음 페이지 커서. 마지막이면 `null`. 다음 요청의 `cursor`에 그대로 싣는다|
+|`fallback`|object?|0건일 때만 값이 있고 그 외 `null`. 검색이 비었을 때 챗봇으로 안내하기 위한 신호|
+|`fallback.message`|string|배너 문구. 누르면 AI 추천 챗봇으로 이동|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — `query` 1–200자·`size` 최대 50 등 형식·길이·범위 위반|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|410|`cursor_expired`|커서가 만료·해석 불가이거나 **검색어·필터·정렬·강등 모드**가 커서와 다를 때. 첫 요청부터 다시 한다|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외. **키워드·벡터 경로가 동시에 불능**이면(예: DB 전면 장애) 강등이 아니라 500|
-|200 (강등)|`search_success` + `X-Degraded: keyword-only`|벡터 인덱스·임베딩 장애. 키워드 검색만으로 응답한다|
+|400|`invalid_request`|형식·길이·범위 위반(`query` 1–200자, `size` 최대 50 등)|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|410|`cursor_expired`|커서가 만료됐거나, 검색어·필터·정렬·축소 모드가 커서 발급 시점과 다름. 첫 페이지부터 다시 요청|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류. 키워드·벡터 검색이 둘 다 안 될 때(DB 장애 등)도 500|
+|200 (축소)|`search_success` + `X-Degraded: keyword-only`|벡터 검색이 안 될 때 키워드 검색만으로 200 응답. 헤더로 알림|
 
 - `popular`(인기순)은 자체 24h 판매·조회 집계다.
 
 ---
 
-### **② 텍스트 임베딩 — `POST /embeddings`**
+### **② 텍스트 임베딩 — `POST /embeddings`**
 
-> 검색어·도서 문서 임베딩의 단일 창구다(내부 전용). 한 호출당 **최대 256건**이라 대량 적재는 호출을 나눈다.
+> 글을 벡터로 바꾸는 창구를 하나로 모았다(내부 전용). 검색어든 도서 정보든 여기를 쓴다. 한 번에 **최대 256건**이라 책을 대량으로 넣을 때는 나눠서 호출한다.
 > 
-> **모델은 `bge-m3-2026q3`(dim 1024)로 고정한다.** 저장 인덱스 차원과 일치해야 하며. 교체 시 `model` 값과 `dim`이 함께 바뀌고 인덱스 재적재가 선행된다.
+> **모델은 `bge-m3-2026q3`(dim 1024)로 고정한다.** 저장 인덱스 차원과 일치해야 하며. 교체 시 `model` 값과 `dim`이 함께 바뀌고 인덱스 재적재가 선행된다.
 
 #### **입력**
 
@@ -135,8 +154,8 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`texts`|string[]|✅|임베딩할 텍스트. **1–256개**(초과는 400 `invalid_request`), 각 ≤ 8,192 토큰(초과는 400) |
-|`purpose` | enum | — | `query`(검색어) · `document`(도서 문서). **기본 `document`** |
+|`texts`|string[]|✅|임베딩할 텍스트. 1–256개, 각 8,192토큰 이하|
+|`purpose`|enum|—|`query`(검색어) · `document`(도서 소개). 기본 `document`. 용도에 따라 벡터를 다르게 만들기 때문에 구분|
 
 #### **출력 (200)**
 
@@ -147,37 +166,37 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`vectors`|float[][]|입력 순서와 1:1 대응|
-|`dim`|int|벡터 차원(1024). 저장된 인덱스와 다르면 호출자가 거부해야 한다|
-|`model`|string|어떤 모델로 만들었는지 기록용. 이 값으로 모델을 고르지는 않는다 (`bge-m3-2026q3`)|
+|`vectors`|float[][]|입력과 같은 순서의 벡터|
+|`dim`|int|벡터 길이(1024). 저장된 인덱스와 다르면 쓰면 안 됨|
+|`model`|string|만든 모델 이름(`bge-m3-2026q3`). 기록용|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — `texts` 1–256개·각 8,192 토큰 한도 위반 등 형식 위반|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|413|`payload_too_large`|요청 본문이 상한(약 4MB)을 넘을 때|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외|
-|503|`upstream_unavailable`|임베딩 업스트림 한도·장애. `Retry-After` 만큼 대기 후 재시도|
+|400|`invalid_request`|`texts` 개수·길이 한도 위반 등 형식 오류|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|413|`payload_too_large`|요청 본문이 약 4MB 초과|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류|
+|503|`upstream_unavailable`|외부 임베딩 업스트림 장애·한도. `Retry-After` 뒤 재시도|
 
 ---
 
-### **③ 대화형 도서 추천 — `POST /recommendations/chat`**
+### **③ 챗봇 도서 추천 — `POST /recommendations/chat`**
 
-> V1 핵심 기능. 이번 발화로 조건 스펙(`spec`)을 갱신하고 후보를 검색한다. 카드 최대 3장(매칭 점수·이유)과 말풍선(`reply`)을 한 턴에 돌려준다.
+> V1의 핵심 기능이다. 사용자 메시지를 읽어 추천 조건(`spec`)을 갱신하고, 그 조건으로 책을 찾는다. 추천 카드 최대 3장(매칭 점수·한 줄 이유)과 챗봇 말풍선(`reply`)을 한 번에 돌려준다.
 > 
-> **(V2) `image_ref`가 있으면 이미지 턴이다.** 사진은 발화 없이 즉시 전송되므로 `message`와 배타다. 같은 엔드포인트가 표지를 인식해 `recognition`을 채우고 `spec.anchor_book`을 그 책으로 바꾼다. 별도 인식 엔드포인트는 없다. “나의 도서관에 담을까요?”는 BE가 `recognition.book_id`로 판단한다.
+> **(V2) `image_ref`가 있으면 이미지 턴이다.** 사진은 글 없이 바로 보내므로 `message`와 배타다. 같은 엔드포인트가 표지를 인식해 `recognition`을 채우고 `spec.anchor_book`을 그 책으로 바꾼다. 별도 인식 엔드포인트는 없다.
 > 
-> **새 대화**: AI 추천 탭에 들어갈 때마다 시작된다. 상세를 보고 돌아오는 것은 진입이 아니다. **V1**: 대화는 클라이언트가 세션 안에서만 들고 다니고 화면을 벗어나면 버린다. **V2**: 스레드는 첫 메시지를 보낼 때 BE가 만든다.
+> **새 대화**: AI 추천 탭에 들어갈 때마다 시작된다. 상세를 보고 돌아오는 것은 진입이 아니다. **V1**: 대화는 클라이언트가 세션 안에서만 들고 다니고 화면을 벗어나면 버린다. **V2**: 스레드는 첫 메시지를 보낼 때 BE가 만든다.
 
 #### **입력**
 
 ```json
 { "user_id": 123,
   "consented": true,
-  "spec": { "…": "현재 조건 스펙(6키 완전체)" },
+  "spec": { "…": "현재 추천 조건(6키 전체)" },
   "message": "너무 무겁지 않은 걸로",
   "recent_turns": [ { "role": "user", "text": "비 오는 날 읽을 책 추천해줘" } ],
   "exclude_book_ids": [4021],
@@ -186,14 +205,15 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`user_id`|int|✅|사용자 PK|
-|`consented`|bool|✅|취향 수집 동의. `false`면 (V2) 기억 추출을 하지 않는다. V1 동작에는 영향 없음 |
-|`spec` | object | ✅ | 현재 조건 묶음(6키). 서버가 형식을 검증한다. **조달 경로 — V1: 클라이언트가 세션에 들고 있던 직전 응답의 `spec`을 그대로 싣는다. V2: BE가 스레드에 저장된 마지막 `spec`을 싣는다.** 첫 턴은 초기 spec|`message` | string | 조건부 ✅ | 이번 턴 발화. 1–200자. **`image_ref`와 배타.** 텍스트 턴에는 필수, 이미지 턴에는 금지. 둘 다 있거나 둘 다 없으면 400|
-|`recent_turns` | object[] | — | 최근 대화 턴(`role`·`text`). **최대 20턴**(초과분은 서버가 최근 20턴만 사용, §5), `text` 각 200자(초과는 400)|
-|`exclude_book_ids` | int[] | — | 이번 대화에서 이미 보여준 도서. 사용자가 직접 뺀 `spec.exclude`와 다르다. **서버는 후보 검색 시 `exclude_book_ids` ∪ `spec.exclude`(합집합)를 결과에서 제외한다**|
-|`image_ref` | string? | — | **(V2)** 표지 사진의 **Pre-signed URL**(BE가 업로드 후 발급). 1장, JPG·PNG, 10MB 이하. 있으면 이 턴은 **이미지 턴**(`message`와 배타). 만료 URL은 404 `image_not_found`, 10MB 초과는 413, JPG·PNG 외(GIF·WebP·HEIC 등)·디코드 불가는 422 `image_unreadable`|
+|`user_id`|int|✅|사용자 ID|
+|`consented`|bool|✅|취향 수집 동의 여부. `false`면 (V2) 대화에서 취향을 뽑지 않음. V1에서는 동작에 영향 없음|
+|`spec`|object|✅|spec(추천 조건 객체, 6개 키). 서버가 대화를 저장하지 않으므로 클라이언트가 직전 응답의 `spec`을 그대로 돌려보내야 대화가 이어짐(V2는 BE가 보관). 첫 턴은 초기 spec|
+|`message`|string|조건부 ✅|이번 턴의 사용자 메시지. 1–200자. 텍스트 턴에는 필수, 이미지 턴(`image_ref` 있음)에는 보내지 않음|
+|`recent_turns`|object[]|—|최근 대화(`role`·`text`). 서버가 대화를 기억하지 않아 매 턴 같이 보냄. 최대 20턴(초과분은 최근 20턴만 사용), `text` 각 200자 이하|
+|`exclude_book_ids`|int[]|—|이 대화에서 이미 보여준 도서 ID. 같은 책이 또 나오지 않게 검색에서 제외(사용자가 뺀 `spec.exclude`와 합쳐서)|
+|`image_ref`|string?|—|**(V2)** 표지 사진의 Pre-signed URL(BE가 업로드 후 발급). 1장, JPG·PNG, 10MB 이하. 있으면 이미지 턴이 됨|
 
-**`spec` 스키마** — 서버가 이 형식을 검증한다.
+**`spec` 스키마** — 서버가 이 형식을 검증한다.
 
 ```json
 { "intent": "semantic",
@@ -204,18 +224,18 @@
   "exclude":  [4021] }
 ```
 
-**6개 키는 요청·응답 모두 항상 존재한다.** 빈 값은 `null` · `{}` · `[]`로 채운다. 키가 빠지면 422 `spec_schema_violation`이다. 아래 **초기 spec**이 그 기본형이다.
+**6개 키는 요청·응답 모두 항상 존재한다.** 빈 값은 `null` · `{}` · `[]`로 채운다. 아래 **초기 spec**이 그 기본형이다.
 
 |**키**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`intent`|enum|✅|`exact`(제목·저자 지정) · `semantic`(분위기·상황)|
-|`exact.title` · `.author` · `.publisher`|string?|✅|지정된 값. 없으면 `null`|
-|`filters`|object|✅|①의 `filters`와 같은 키. 재고 조건은 `in_stock_only`이며 응답의 `in_stock`과 다르다|
-|`semantic`|string?|✅|분위기·상황 서술|
-|`anchor_book`|int?|✅|기준 도서 PK. 이미지 턴에서 인식된 책이 여기 들어간다|
-|`exclude`|int[]|✅|사용자가 직접 뺀 도서|
+|`intent`|enum|✅|`exact`(제목·저자를 지정한 요청) · `semantic`(분위기·상황 요청)|
+|`exact.title` · `.author` · `.publisher`|string?|✅|지정된 제목·저자·출판사. 없으면 `null`|
+|`filters`|object|✅|검색 API와 같은 필터 키. 재고 조건은 `in_stock_only`|
+|`semantic`|string?|✅|분위기·상황 설명 문장|
+|`anchor_book`|int?|✅|기준 도서 ID(“이 책과 비슷한”). 이미지 턴에서 인식된 책이 들어감|
+|`exclude`|int[]|✅|사용자가 직접 뺀 도서 ID|
 
-**초기 spec** — 새 스레드의 첫 턴, 그리고 422 이후 초기화할 때 BE가 보내는 값이다.
+**초기 spec** — 새 스레드의 첫 턴, 그리고 422 이후 초기화할 때 BE가 보내는 값이다.
 
 ```python
 { "intent": "semantic", "exact": { "title": null, "author": null, "publisher": null },
@@ -228,7 +248,7 @@
 { "message": "recommend_success",
   "data": {
     "reply": "비 오는 날 분위기에 맞춰 골라봤어요.",
-    "spec": { "…": "갱신된 스펙(6키 완전체)" },
+    "spec": { "…": "갱신된 추천 조건(6키 전체)" },
     "recognition": null,
     "cards": [ { "book_id": 1088, "rank": 1, "match_score": 87,
                  "title": "달러구트 꿈 백화점", "author": "이미예", "price": 12420,
@@ -240,17 +260,17 @@
     "degraded": false } }
 ```
 
-> **`buttons`·`degraded`는 V1 일반 턴에도 항상 존재한다**(§5). 일반 턴은 보통 `buttons: []` · `degraded: false`.
+> **`buttons`·`degraded`는 V1 일반 턴에도 항상 존재한다.** 일반 턴은 보통 `buttons: []` · `degraded: false`.
 
-#### **출력 (200) — 이미지 턴 (`image_ref` 있음) (V2)**
+#### **출력 (200) — 이미지 턴 (`image_ref` 있음) (V2)**
 
-표지를 특정한 경우 — 소개 문장 + **비슷한 책 카드**(일반 턴과 같은 규칙) + 나의 도서관 제안 버튼.
+표지를 특정한 경우 — 소개 문장 + **비슷한 책 카드**(일반 턴과 같은 규칙) + 나의 도서관 제안 버튼.
 
 ```python
 { "message": "recommend_success",
   "data": {
     "reply": "이 책은 《달러구트 꿈 백화점》(이미예)예요. 잠든 사이 꿈을 사고파는 상점 이야기예요. 비슷한 결의 책도 함께 골라봤어요.",
-    "spec": { "…": "anchor_book이 1088로 갱신된 스펙" },
+    "spec": { "…": "anchor_book이 1088로 갱신된 추천 조건" },
     "recognition": { "recognized": true, "book_id": 1088, "candidates": [] },
     "cards": [ { "book_id": 4021, "rank": 1, "…": "일반 턴과 같은 카드 형식" } ],
     "followup": null,
@@ -259,13 +279,13 @@
     "degraded": false } }
 ```
 
-**인식 후보가 여럿인 경우** — 확정하지 않고 후보를 최대 3개 제시해 사용자가 고르게 한다.
+**인식 후보가 여럿인 경우** — 확정하지 않고 후보를 최대 3개 제시해 사용자가 고르게 한다.
 
 ```python
 { "message": "recommend_success",
   "data": {
     "reply": "이 책이 맞을까요? 비슷한 표지가 몇 권 있어요.",
-    "spec": { "…": "anchor_book은 아직 갱신하지 않은 스펙(null 유지)" },
+    "spec": { "…": "anchor_book은 아직 갱신하지 않은 추천 조건(null 유지)" },
     "recognition": { "recognized": false, "book_id": null,
       "candidates": [ { "book_id": 1088, "title": "달러구트 꿈 백화점", "author": "이미예",
                         "cover_url": "https://…/1088.jpg", "confidence": 0.62 },
@@ -282,52 +302,52 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`reply`|string|말풍선 1–2문장. 이미지 턴에서는 책 소개 문장. 최대 200자. 스트리밍은 이 필드만|
-|`spec`|object|갱신된 조건 묶음(항상 6키). 다음 턴에 그대로 보낸다|
-|`cards`|object[]|최대 3장, 배열 순서가 곧 순위. 이유를 못 만들면 빼서 더 적을 수 있다. **이미지 턴에서는 표지를 특정한 경우(`recognition.recognized: true`)에만 “비슷한 책” 카드를 일반 턴과 같은 규칙으로 채운다. 후보가 여럿이거나 인식 실패면 `[]`**|
-|`cards[].book_id`|int|커머스 도서 PK|
-|`cards[].rank`|int|1–3. 배열 인덱스 + 1과 항상 같다 — 화면 표기·⑤ 전달용|
-|`cards[].match_score`|int|0–100. **④와 계산식이 다르다.** ④는 취향 centroid 유사도 하나지만, 여기는 이번 질의(`spec.semantic`) 유사도와 취향 centroid 유사도를 함께 쓴다|
-|`cards[].title` · `.author`|string|제목 · 저자|
+|`reply`|string|말풍선 1–2문장(이미지 턴은 책 소개). 최대 200자. 스트리밍 시 이 필드만 흘려보냄|
+|`spec`|object|업데이트된 spec(6개 키). 다음 턴 요청에 그대로 싣는다|
+|`cards`|object[]|추천 카드 최대 3장, 배열 순서가 순위. 이유를 못 만든 책은 뺌. 이미지 턴은 책이 매칭된 경우(`recognized: true`)에만 채우고 그 외 `[]`|
+|`cards[].book_id`|int|도서 ID|
+|`cards[].rank`|int|순위 1–3(배열 순서와 같음). 화면 표기용이고 상세 이유 요청에 그대로 보냄|
+|`cards[].match_score`|int|매칭 점수 0–100. 이번 요청 조건(`spec.semantic`)과의 유사도 + 취향 유사도. 홈 피드 점수와는 계산식이 다름|
+|`cards[].title` · `.author`|string|제목 · 저자|
 |`cards[].price`|int|판매가(원)|
-|`cards[].reason_short`|string|한 줄 추천 이유(카드 노출용). 근거 없는 내용은 넣지 않는다. ④ `items[].reason_short`와 같은 이름·성격|
-|`cards[].match_basis`|object[]|근거 항목 `{label, detail}`. **카드에 표시하는 배지 전용.** 상세 화면의 근거는 ⑤가 따로 만든다(이 값을 그대로 넘기지 않는다)|
-|`cards[].reason_ref`|string|카드마다 고유한 키. ⑤의 캐시 키이며 클라이언트는 해석하지 않고 그대로 넘긴다|
-|`followup`|string?|**텍스트 턴에서 `cards`가 비면 항상 채운다** — 되묻는 문장. 카드가 있으면 `null`. **이미지 턴은 카드 유무와 무관하게 항상 `null`** — 후보 선택·재촬영·도서관 담기 안내는 `buttons`로 한다|
-|`buttons`|object[]|인라인 버튼. 없으면 `[]`. `action` 값은 §5 “버튼 action 통합 표” 참조|
-|`recognition`|object?|**이미지 턴에만** 채워진다. 그 외 `null`|
-|`recognition.recognized`|bool|카탈로그의 책으로 특정했는지. `true`면 `book_id`가 있고 `false`면 `null`|
-|`recognition.book_id`|int?|특정된 커머스 도서 PK. 실패 시 `null`. 나의 도서관 추가 여부는 BE가 이 값으로 판단|
-|`recognition.candidates`|object[]|후보가 여럿이라 확정하지 못했을 때만 채운다(`recognized: false`). 최대 3개, `confidence` 내림차순. 항목: `book_id` · `title` · `author` · `cover_url` · `confidence`(0–1, **내부 판정용 — 화면에 숫자로 노출하지 않는다**, §5 점수 예외). 특정·실패 시에는 `[]`|
-|`degraded`|bool|`true`면 폴백 모델로 응답한 것. **③은 헤더가 아니라 이 본문 필드로 노출한다**(§5)|
+|`cards[].reason_short`|string|한 줄 추천 이유(카드용). 근거 없는 내용은 넣지 않음|
+|`cards[].match_basis`|object[]|근거 항목 `{label, detail}`. 카드 배지 전용. 상세 화면 근거는 상세 이유 API가 따로 만듦|
+|`cards[].reason_ref`|string|카드마다 다른 키. 상세 이유를 요청할 때 그대로 보냄 — 카드를 만든 근거 그대로 긴 이유를 만들기 위해 카드마다 키를 둠|
+|`followup`|string?|텍스트 턴에서 카드가 없으면 되묻는 문장, 있으면 `null`. 이미지 턴은 항상 `null`(안내는 `buttons`로)|
+|`buttons`|object[]|인라인 버튼. 없으면 `[]`. `action` 값은 문서 끝 버튼 action 표에|
+|`recognition`|object?|이미지 턴에만 값이 있고 그 외 `null`|
+|`recognition.recognized`|bool|카탈로그의 책 한 권으로 매칭했는지|
+|`recognition.book_id`|int?|매칭된 도서 ID. 못 하면 `null`. 나의 도서관 추가 여부는 BE가 이 값으로 판단|
+|`recognition.candidates`|object[]|`recognized: false`일 때 후보 최대 3개, confidence 내림차순. 항목: `book_id` · `title` · `author` · `cover_url` · `confidence`(0–1, 화면에는 안 보임). 그 외 `[]`|
+|`degraded`|bool|`true`면 LLM 장애로 규칙만으로(직전 조건으로 검색만) 만든 응답. 다른 API는 헤더로 알리지만 이 API는 스트리밍 때문에 본문에 넣음|
 
-- `reason_ref`는 같은 책이라도 턴·대화가 다르면 다른 키다. ③이 카드를 만들 때 이 키로 캐시 행에 `reason_short`·`match_basis`(+ `user_id`·`book_id`)를 미리 써 두고, ⑤가 그 행에서 재료를 꺼내 `reason_long`을 만들어 같은 행에 채운다 — BE는 `spec`을 보관하지 않아도 된다(⑤ 요청이 spec을 싣는다).
-- 표지를 못 읽은 경우와 읽었지만 카탈로그에 없는 경우는 구분하지 않는다 — 화면 문구가 같다. 실패 시 `reply`는 한 문장이다 — **“서점에 책이 없거나 잘 인식되지 않았어요. 다시 촬영해보세요”**.
+- `reason_ref`는 턴·대화마다 다른 키다. 챗봇이 카드를 만들 때 이 키로 한 줄 이유·근거를 저장해 두고, 상세 이유 API가 그 자리에 긴 이유를 채운다.
+- 표지를 못 읽은 경우와 읽었지만 카탈로그에 없는 경우는 구분하지 않는다 — 화면 문구가 같다. 실패 시 `reply`는 한 문장이다 — **“서점에 책이 없거나 잘 인식되지 않았어요. 다시 촬영해보세요”**.
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — 형식·길이 위반. **`message`와 `image_ref`가 둘 다 있거나 둘 다 없어도 400**|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|422|`spec_schema_violation`|요청의 spec이 스키마를 위반. 호출자(V1: 클라이언트 / V2: BE)가 spec을 초기 spec으로 되돌린 뒤 1회 재시도|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외|
-|503|`upstream_unavailable`|업스트림 LLM 한도·장애. `Retry-After` 만큼 지연 후 재시도|
-|504|`generation_timeout`|생성 30초 초과. 재시도 유도|
-|404|`image_not_found`|**(V2)** 이미지 턴 — `image_ref`로 원본을 찾을 수 없음(URL 만료 포함)|
-|413|`payload_too_large`|**(V2)** 이미지 턴 — 이미지 10MB 초과. 재촬영·압축 안내|
-|422|`image_unreadable`|**(V2)** 이미지 턴 — 첨부 이미지 디코드 불가·손상, 또는 JPG·PNG 외 형식|
+|400|`invalid_request`|형식·길이 위반. `message`와 `image_ref`가 둘 다 있거나 둘 다 없어도 400|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|422|`spec_schema_violation`|요청의 `spec`이 형식 위반. 호출자가 초기 spec으로 되돌려 1회 재시도|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류|
+|503|`upstream_unavailable`|업스트림 LLM 장애·한도. `Retry-After` 뒤 재시도|
+|504|`generation_timeout`|생성 30초 초과. 재시도 안내|
+|404|`image_not_found`|**(V2)** `image_ref`로 이미지를 못 찾음(URL 만료 포함)|
+|413|`payload_too_large`|**(V2)** 이미지 10MB 초과. 재촬영·압축 안내|
+|422|`image_unreadable`|**(V2)** 이미지가 깨졌거나 JPG·PNG 외 형식|
 
 ---
 
-### **④ 개인화 추천 피드 — `POST /recommendations/feed`**
+### **④ 개인화 추천 피드 — `POST /recommendations/feed`**
 
-> 홈 “이런 책 어때요?”와 **추천 도서 더보기**를 같은 엔드포인트가 서빙한다. 질의어 없이 취향 프로필만으로 목록을 만든다. 채점은 **규칙 신호(작가·카테고리·태그·이력·인기)와 취향 centroid 유사도의 가중합**이다. **LLM을 쓰지 않는다**.
+> 홈 “이런 책 어때요?”와 **추천 도서 더보기**를 이 API 하나가 담당한다. 검색어 없이 그 사람의 취향 프로필만으로 목록을 만든다. 점수는 **규칙 기반 점수(작가·카테고리·태그·이력·인기)와 취향 벡터 유사도를 가중합**해 계산한다. **LLM을 쓰지 않는다.**
 > 
-> **책 랭킹 더보기는 이 엔드포인트가 아니다.** 개인화가 없어 BE 카탈로그가 서빙한다.
+> **책 랭킹 더보기는 이 엔드포인트가 아니다.** 개인화가 없어 BE 카탈로그가 담당한다.
 > 
-> 서버는 목록을 보관하지 않는다. 커서에 담긴 값으로 **이어 붙일 위치**만 정한다. 같은 순서의 재현은 약속하지 않는다 — 프로필·인기 집계가 바뀌면 현재 값으로 잇는다. **발급 이후에 생긴 조회·구매 이력은 제외 대상에서 뺀다** — 스크롤이 한 칸 밀리지 않는다.
+> 서버는 목록을 보관하지 않는다. 커서에 담긴 값으로 **이어 붙일 위치**만 정한다. 같은 순서의 재현은 약속하지 않는다 — 프로필·인기 집계가 바뀌면 현재 값으로 잇는다. **발급 이후에 생긴 조회·구매 이력은 제외 대상에서 뺀다** — 스크롤이 한 칸 밀리지 않는다.
 
 #### **입력**
 
@@ -343,15 +363,15 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`user_id`|int|✅|사용자 PK. 비로그인 상태에서는 호출하지 않는다|
-|`surface`|enum|✅|`home` · `recommend_more`(추천 도서 더보기). 호출 화면 구분|
-|`sort`|enum|—|`match`(기본) · `newest` · `price_asc`. 더보기 화면의 정렬 값|
-|`filters`|object|—|더보기 화면 필터 칩 값. **아래 세 가지만 받는다** — 그 외 키는 400|
+|`user_id`|int|✅|사용자 ID. 비로그인은 호출 안 함|
+|`surface`|enum|✅|호출 화면 — `home` · `recommend_more`(추천 도서 더보기). 화면마다 정렬·필터 규칙이 달라 구분|
+|`sort`|enum|—|`match`(기본, 매칭 순) · `newest` · `price_asc`. 더보기 화면용|
+|`filters`|object|—|더보기 화면 필터 칩 값. 아래 세 종류만 허용|
 |`filters.category`|string|—|카테고리명|
-|`filters.pub_year_from` · `.pub_year_to`|int|—|출간연도 구간|
-|`filters.match_score_min`|int|—|**매칭도 하한(0–100)**. 더보기 화면 ‘매칭도’ 칩은 **버킷 UI**(예: 전체 / 70+ / 85+)이며, FE가 버킷을 정수 하한으로 변환해 보낸다. 사용자에게 개별 도서의 `match_score` 숫자는 보이지 않는다|
-|`size`|int|—|페이지 크기. 기본 15, **최대 50**. 50 초과는 400(§5)|
-|`cursor`|string?|—|직전 응답의 `next_cursor`를 그대로 싣는다. 첫 요청은 생략. **30분 만료**|
+|`filters.pub_year_from` · `.pub_year_to`|int|—|출간연도 구간|
+|`filters.match_score_min`|int|—|매칭도 하한(0–100). 화면 칩(전체 / 70+ / 85+)을 FE가 숫자로 바꿔 보냄|
+|`size`|int|—|한 페이지 개수. 기본 15, 최대 50|
+|`cursor`|string?|—|페이지 커서. 직전 응답의 `next_cursor` 그대로. 첫 턴은 생략. 30분 만료|
 
 #### **출력 (200)**
 
@@ -369,39 +389,39 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`items`|object[]|추천 목록. 없으면 `[]`|
-|`items[].book_id`|int|커머스 도서 PK|
-|`items[].title` · `.author`|string|제목 · 저자|
-|`items[].price` · `.in_stock`|int · bool|판매가(원) · 재고 여부|
+|`items`|object[]|추천 목록. 없으면 `[]`|
+|`items[].book_id`|int|도서 ID|
+|`items[].title` · `.author`|string|제목 · 저자|
+|`items[].price` · `.in_stock`|int · bool|판매가(원) · 재고 여부|
 |`items[].cover_url`|string|표지 이미지 URL|
-|`items[].match_score`|int|0–100. 도서 벡터 ↔︎ 취향 centroid 코사인 유사도 ×100 반올림. **정렬·필터용이며 화면에 숫자로 노출하지 않는다.** `cold_start: true`면 centroid가 없어 **`0`으로 채운다**(이때 `sort: match`의 2차 정렬 키는 인기순)|
-|`items[].reason_short`|string|카드 노출용 한 문장. 규칙 조립, LLM 미사용. ③ `cards[].reason_short`와 같은 이름·성격|
-|`items[].match_basis`|object[]|근거 항목 `{label, detail}`. 규칙 조립, LLM 미사용. **상세 화면(⑤)에는 보내지 않는다** — feed 상세는 ⑤가 프로필로 재조립한다|
-|`next_cursor`|string?|다음 페이지 커서. 마지막이면 `null`. 다음 요청의 `cursor`에 그대로 싣는다|
-|`cold_start`|bool|`true`면 개인화 신호를 전부 끄고 인기·신간으로만 채운 목록|
+|`items[].match_score`|int|매칭 점수 0–100(도서 벡터 ↔ centroid 코사인 유사도). 정렬·필터용이고 화면에는 안 보임. `cold_start: true`면 `0`|
+|`items[].reason_short`|string|카드용 한 문장. 규칙 기반 생성, LLM 안 씀|
+|`items[].match_basis`|object[]|근거 항목 `{label, detail}`. 규칙 기반 생성. 상세 화면에는 넘기지 않음(상세 이유 API가 재구성)|
+|`next_cursor`|string?|다음 페이지 커서. 마지막이면 `null`|
+|`cold_start`|bool|`true`면 취향 정보가 없어 개인화를 끄고 인기·신간으로 채운 목록|
 
-- feed 카드에는 `reason_ref`가 없다. 카드를 눌러 상세로 가면 ⑤를 `context: feed`로 호출하며 `reason_ref`는 보내지 않는다.
-- `filters` 없이 후보가 0건인 경우는 없다. `filters`로 0건이면 `items: []` · `next_cursor: null`로 200을 돌려준다 — 에러가 아니며 필터를 임의로 풀지 않는다.
+- feed 카드에는 `reason_ref`가 없다. 카드를 눌러 상세로 가면 상세 이유 API를 `context: feed`로 호출한다.
+- `filters` 없이 후보가 0건인 경우는 없다. `filters`로 0건이면 `items: []` · `next_cursor: null`로 200을 돌려준다 — 에러가 아니며 필터를 임의로 풀지 않는다.
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — 입력 형식 위반, 허용되지 않은 `filters` 키, `size` 50 초과|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|410|`cursor_expired`|커서가 만료·해석 불가이거나 **필터·정렬·강등 모드**가 커서와 다를 때. 첫 요청부터 다시 한다|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외. **프로필 없음은 에러가 아니라 200 + `cold_start: true`**|
-|200 (강등)|`feed_success` + `X-Degraded: rule-only`|pgvector 조회 장애. 의미 유사도를 빼고 규칙 신호만으로 채점한다|
+|400|`invalid_request`|형식 오류, 허용되지 않은 `filters` 키, `size` 50 초과|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|410|`cursor_expired`|커서가 만료됐거나 필터·정렬·축소 모드가 발급 때와 다름. 첫 페이지부터 다시|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류. 프로필이 없는 건 오류가 아니라 200 + `cold_start: true`|
+|200 (축소)|`feed_success` + `X-Degraded: rule-only`|벡터 조회가 안 될 때 취향 유사도를 빼고 규칙 기반 점수만으로 200 응답|
 
 ---
 
-### **⑤ 도서 추천 이유 상세 — `POST /books/{bookId}/match-reason`**
+### **⑤ 도서 추천 이유 상세 — `POST /books/{bookId}/match-reason`**
 
-> 도서 상세(BOOK-001)의 추천 이유·매칭 근거를 만든다. **캐시 우선**이다(적중 시 p95 100ms). 진입 경로에 따라 성격이 갈리고, `context`로 구분한다.
+> 도서 상세(BOOK-001)에 보여줄 “왜 이 책인지”를 만든다. 한 번 만든 이유는 저장해 두고 다시 쓴다(저장된 게 있으면 p95 100ms). **어느 화면에서 들어왔는지에 따라 만드는 방식이 다르며, `context`로 구분한다.**
 > 
-> - **`context: chat`** — “AI 추천 이유”. 챗봇 카드를 눌러 상세로 들어온 경우. 카드의 `reason_short`를 LLM으로 2–4문장(`reason_long`)으로 상세화한다. **캐시 미적중일 때만 LLM을 호출한다.** 상세 화면에 “매칭 NN%”를 표시한다.
-> - **`context: feed`** — “취향 매칭”. 홈 추천(④)의 카드를 눌러 들어온 경우. **LLM을 쓰지 않고** 프로필 + 도서 메타를 ④와 같은 규칙으로 재조립한다. **매칭 퍼센트는 표시하지 않는다**(feed의 `match_score`는 화면 비노출 값이므로).
+> - **`context: chat`** — “AI 추천 이유”. 챗봇 카드를 눌러 들어온 경우. 카드의 한 줄 이유를 LLM으로 2–4문장으로 풀어 쓴다. **저장된 게 없을 때만 LLM을 부른다.** 상세 화면에 “매칭 NN%”를 표시한다.
+> - **`context: feed`** — “취향 매칭”. 홈 추천 카드를 눌러 들어온 경우. **LLM 없이** 프로필과 도서 정보를 피드와 같은 규칙 기반 생성한다. 매칭 퍼센트는 표시하지 않는다.
 > 
 > 홈 검색 결과·책 랭킹·직접 진입(딥링크·외부 유입)으로 상세에 들어오면 이 섹션 자체가 없으므로 호출하지 않는다.
 > 
@@ -422,13 +442,13 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`bookId` (경로)|int|✅|대상 도서 PK. 존재하지 않으면 404 `book_not_found`|
-|`user_id`|int|✅|사용자 PK. 캐시를 사용자별로 나누는 기준|
-|`context`|enum|✅|`chat`(AI 추천 이유) · `feed`(취향 매칭). 아래 필드의 필수 여부·생성 방식·캐시 키를 결정한다|
-|`reason_ref`|string|`chat`만 ✅ (`feed`는 무시)|③의 카드에서 받은 키. **③이 카드 생성 시 이 키로 캐시 행에 `reason_short`·`match_basis`(+ `user_id`·`book_id`)를 미리 써 둔다** — ⑤ 입력에는 이 두 값이 없고 이 행에서 꺼낸다. ⑤는 그 행을 조회해 `reason_long`이 이미 있으면 그대로 반환(`cached: true`), 없으면 행의 `reason_short`·`match_basis`와 요청 `spec`으로 `reason_long`을 만들어 같은 행에 저장(`cached: false`). 행의 `user_id`·`book_id`가 요청의 `user_id`·경로 `bookId`와 다르면 403 `reason_ref_forbidden`. `reason_long`을 만들지 못했거나(`reason_long: null`) `spec` 없이 만든 것은 저장하지 않는다. `feed`에서는 캐시 키가 `(user_id, book_id, profile_version)`이고 프로필이 바뀌면 자동 무효화된다|
-|`rank`|int|—|카드에 표시된 순위(`chat` 1–3 / `feed` 목록 위치). `feed`의 목록 위치는 ④가 순서를 재현하지 않으므로 **근사값이며 표시용**이다. 그대로 돌려준다|
-|`match_score`|int|`chat`만 ✅|카드에 표시된 매칭 점수(0–100)를 그대로 보낸다. 상세 화면 “매칭 NN%” 표시용. `feed`는 보내지 않으며 응답에서 `null`|
-|`spec`|object|`chat`만 ✅ (`feed`는 보내지 않음)|**카드를 만든 턴**의 조건 묶음. 캐시 미적중 시 생성 재료. **조달 경로 — V1: 클라이언트가 그 카드를 받은 턴의 `spec`을 세션 기록에서 꺼내 BE에 전달하고 BE가 그대로 싣는다. V2: BE가 스레드에 저장된 해당 턴의 `spec`을 채운다.** 어느 쪽이든 그 카드의 턴 spec이어야 한다 — 최신 spec을 쓰면 옛 카드에 다른 턴의 이유가 붙어 캐시에 남는다|
+|`bookId` (경로)|int|✅|대상 도서 ID|
+|`user_id`|int|✅|사용자 ID. 이유 캐시를 사용자별로 나누는 기준|
+|`context`|enum|✅|어디서 들어왔나 — `chat`(챗봇 카드) · `feed`(홈 추천 카드). 이 값에 따라 아래 필드의 필수 여부와 만드는 방식이 달라짐|
+|`reason_ref`|string|`chat`만 ✅ (`feed`는 무시)|챗봇 카드에서 받은 키. 이 키로 캐시된 이유가 있으면 그대로 반환(`cached: true`), 없으면 카드의 한 줄 이유·근거와 `spec`으로 새로 만들어 저장. `feed`는 `(user_id, book_id, profile_version)`이 키|
+|`rank`|int|—|카드에 표시된 순위. 그대로 돌려줌(`feed`는 표시용 근사값)|
+|`match_score`|int|`chat`만 ✅|카드의 매칭 점수(0–100). 상세 화면 “매칭 NN%”에 그대로 씀. `feed`는 안 보내고 응답도 `null`|
+|`spec`|object|`chat`만 ✅ (`feed`는 보내지 않음)|그 카드를 만든 턴의 spec. 저장된 게 없을 때 새로 만드는 재료. 반드시 그 카드가 나온 턴의 값이어야 함 — 최신 조건을 쓰면 옛 카드에 엉뚱한 이유가 붙음|
 
 #### **출력 (200)**
 
@@ -444,34 +464,34 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`book_id`|int|대상 도서 PK|
-|`context`|enum|요청으로 받은 값을 그대로 돌려준다 (**항상 존재**, §5)|
-|`rank`|int?|요청 값을 그대로 돌려준다. 없으면 `null`|
-|`match_score`|int?|요청 값을 그대로 돌려준다. 다시 계산하지 않는다. `feed`이거나 없으면 `null`|
-|`reason_long`|string?|2–4문장. `chat`은 `reason_short`의 상세화, `feed`는 취향 매칭 설명. 만들 수 없으면 `null`|
-|`match_basis`|object[]|매칭 근거 항목 `{label, detail}`. 근거가 없으면 `[]`|
-|`cached`|bool|`true`면 저장돼 있던 것을 반환|
+|`book_id`|int|도서 ID|
+|`context`|enum|요청 값 그대로|
+|`rank`|int?|요청 값 그대로. 없으면 `null`|
+|`match_score`|int?|요청 값 그대로(다시 계산 안 함). `feed`거나 없으면 `null`|
+|`reason_long`|string?|긴 추천 이유 2–4문장. `chat`은 한 줄 이유를 풀어 쓴 것, `feed`는 취향 매칭 설명. 못 만들면 `null`|
+|`match_basis`|object[]|근거 항목 `{label, detail}`. 없으면 `[]`|
+|`cached`|bool|`true`면 캐시된 이유를 반환|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — 입력 형식·길이 위반. `context: chat`인데 `reason_ref`·`spec`·`match_score`가 없을 때 포함|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|403|`reason_ref_forbidden`|(`chat`) `reason_ref`의 캐시 행이 요청 `user_id` 또는 경로 `bookId`와 다른 카드의 것일 때. 재시도하지 않고 섹션을 숨긴다|
-|404|`book_not_found`|경로의 `bookId`가 카탈로그에 존재하지 않을 때|
-|422|`spec_schema_violation`|(`chat`) 해당 턴의 `spec`이 스키마를 위반 — **③과 달리 초기 spec으로 되돌려 재시도하지 않고, 재시도 없이 섹션을 숨긴다**(403과 동일). `reason_ref`가 저장 키라 조건 없는 spec으로 만든 이유가 그 카드 키로 영구히 남기 때문. BE는 위반을 로그로 남긴다|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외|
-|503|`upstream_unavailable`|(`context: chat` 캐시 미적중 경로에서만 LLM 호출) 업스트림 LLM 한도·장애. `Retry-After` 동반|
-|504|`generation_timeout`|이유 생성이 30초를 초과. `feed`는 LLM을 쓰지 않아 사실상 `chat`에서만 발생|
-|200 (강등)|`reason_success` + `X-Degraded: llm-off`|(`context: chat`) 캐시 미적중 + LLM 장애 시. LLM 상세화를 건너뛰고 **캐시 행의 `reason_short`·`match_basis`를 규칙 기반으로 재조립**한 축약 이유를 `reason_long`에 담아 응답한다. 이 응답은 `reason_ref` 키로 캐시에 **저장하지 않는다**(복구 후 정식 생성이 덮어쓸 수 있도록). `feed`는 애초에 LLM을 쓰지 않아 이 모드가 없다|
+|400|`invalid_request`|형식·길이 위반. `chat`인데 `reason_ref`·`spec`·`match_score`가 없을 때 포함|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|403|`reason_ref_forbidden`|`reason_ref`가 다른 사용자·다른 책의 카드 키일 때. 재시도하지 않고 섹션을 숨김|
+|404|`book_not_found`|`bookId`가 카탈로그에 없음|
+|422|`spec_schema_violation`|`spec`이 형식 위반. 재시도 없이 섹션을 숨김(403과 같음)|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류|
+|503|`upstream_unavailable`|업스트림 LLM 장애·한도. `Retry-After` 뒤 재시도|
+|504|`generation_timeout`|이유 생성 30초 초과(`chat`에서만)|
+|200 (축소)|`reason_success` + `X-Degraded: llm-off`|저장된 것도 없고 LLM도 안 될 때, 카드의 한 줄 이유·근거를 규칙으로 늘린 짧은 이유를 200으로 응답. 이 응답은 저장하지 않음|
 
 ---
 
-### **⑥ 취향 기억 추출 — `POST /preferences/extractions` (V2)**
+### **⑥ 취향 기억 추출 — `POST /preferences/extractions` (V2)**
 
-> **야간 배치**가 그날 활동이 있었던(종료된) 대화 세션을 모아 **세션 단위로** 호출한다. 세션의 전체 턴을 LLM에 넣어 취향 사실을 뽑고, 각 사실을 임베딩해 벡터와 함께 돌려준다. 저장은 BE가 한다(취향 테이블에 한 행씩). AI 서버는 입력을 저장하지 않는다.
+> **야간 배치**가 그날 활동이 있었던(종료된) 대화 세션을 모아 **세션 단위로** 호출한다. 세션의 메시지 전체를 LLM에 넣어 취향 사실을 뽑고, 각 사실을 임베딩해 벡터와 함께 돌려준다. 저장은 BE가 한다(취향 테이블에 한 행씩). AI 서버는 입력을 저장하지 않는다.
 
 #### **입력**
 
@@ -487,11 +507,11 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`user_id`|int|✅|사용자 PK|
-|`consented`|bool|✅|취향 수집 동의(안전장치). `false`면 추출하지 않고 `nothing_found: true` 반환|
-|`conversation`|object[]|✅|대화 세션 하나의 전체 턴(`role`·`text`). **최대 40턴**(초과분은 서버가 최근 40턴만 사용, §5). `text` 각 **4,000자 초과는 400 `invalid_request`**|
-|`conversation_id`|string|✅|이 세션 식별자. 추출 결과의 출처. 세션이 재처리되면 BE가 이 id로 이전 결과를 교체|
-|`existing_preferences`|object[]|—|그 유저의 현재 취향 전체(`{type, value}`). 이미 아는 취향은 다시 뽑지 않는다|
+|`user_id`|int|✅|사용자 ID|
+|`consented`|bool|✅|취향 수집 동의 여부. `false`면 뽑지 않고 `nothing_found: true`|
+|`conversation`|object[]|✅|대화 세션 한 개의 전체 턴(`role`·`text`). 최대 40턴(초과분은 최근 40턴만 사용), `text` 각 4,000자 이하|
+|`conversation_id`|string|✅|세션 ID. 뽑은 취향의 출처로 기록하고, 세션을 다시 처리하면 이 ID로 이전 결과를 교체|
+|`existing_preferences`|object[]|—|이미 저장된 취향 전체(`{type, value}`). 같은 취향을 또 뽑지 않기 위해 보냄|
 
 #### **출력 (200)**
 
@@ -507,40 +527,40 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`extractions`|object[]|추출된 취향 사실. 뽑을 것이 없으면 `[]`|
-|`extractions[].type`|enum|`mood` · `topic` · `author` · `condition`|
+|`extractions`|object[]|뽑은 취향 사실. 없으면 `[]`|
+|`extractions[].type`|enum|`mood` · `topic` · `author` · `condition`|
 |`extractions[].value`|string|한두 문장 요약|
-|`extractions[].confidence`|float|0–1. 서버 기준값(잠정 0.5) 미만은 반환하지 않는다. **BE 임계 비교용 — 화면에 표시하지 않는다**(§5 점수 예외)|
-|`extractions[].vector`|float[]|`value` 문장을 즉시 임베딩한 벡터. BE가 취향 행에 함께 저장하고, ⑦이 centroid 계산에 쓴다|
-|`extractions[].dim`|int|벡터 차원(1024)|
-|`extractions[].source_conversation_id`|string|요청의 `conversation_id`를 그대로. BE가 출처 기록·재처리 교체에 쓴다|
-|`nothing_found`|bool|**항상 존재**(§5). `true`면 뽑을 것이 없거나 전부 이미 저장된 것, 또는 `consented: false`. `true`일 때 `extractions`는 `[]`|
+|`extractions[].confidence`|float|confidence 0–1. 0.5 미만은 안 돌려줌. BE 판정용이고 화면에는 안 보임|
+|`extractions[].vector`|float[]|`value` 문장의 벡터. BE가 함께 저장하고 프로필 계산에 씀|
+|`extractions[].dim`|int|벡터 길이(1024)|
+|`extractions[].source_conversation_id`|string|요청의 `conversation_id` 그대로|
+|`nothing_found`|bool|`true`면 뽑을 게 없거나 전부 이미 있거나 동의 안 함. 이때 `extractions`는 `[]`|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — 형식·길이·범위 위반(`text` 4,000자 초과 등). **턴 40개 초과는 400이 아니라 최근 40턴만 사용**|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|413|`payload_too_large`|요청 본문이 상한을 넘을 때|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외|
-|503|`upstream_unavailable`|LLM **또는 임베딩** 업스트림 한도·장애. 배치는 다음 날 밤 재처리 무방|
-|504|`generation_timeout`|추출 생성이 30초를 초과. 재시도 유도|
+|400|`invalid_request`|형식·길이 위반(`text` 4,000자 초과 등)|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|413|`payload_too_large`|요청 본문이 상한 초과|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류|
+|503|`upstream_unavailable`|외부 LLM 또는 임베딩 업스트림 장애. 배치는 다음 날 밤 다시 돌리면 됨|
+|504|`generation_timeout`|생성 30초 초과|
 
 ---
 
-### **⑦ 취향 프로필 생성·재계산 — `POST /preferences/profile`**
+### **⑦ 취향 프로필 생성·재계산 — `POST /preferences/profile`**
 
-> 온보딩 응답과 ‘기억’ 전체로 취향 프로필(**centroid 벡터 + 태그 가중치**)을 만들어 공유 pgvector DB의 **취향 프로필 테이블(`user_profiles`)** 에 upsert한다. 이후 이 문서에서 “취향 프로필 테이블”과 `user_profiles`는 같은 것을 가리킨다. ④·③·⑤(`context: feed`)가 모두 이 프로필을 보므로 **개인화의 단일 소스**다.
+> 온보딩 답변과 취향 기억 전체를 재료로 취향 프로필(**취향 벡터 + 태그 가중치**)을 만들어 `user_profiles` 테이블에 저장한다. 챗봇·홈 피드·상세 이유가 모두 이 프로필 하나를 보므로, **개인화는 여기서만 정해진다.**
 > 
-> **호출될 때마다 처음부터 다시 만든다.** ‘기억’을 지우면 그 몫만 골라 빼낼 수 없으므로, 남은 것만으로 새로 만든다.
+> **호출될 때마다 처음부터 다시 만든다.** ‘기억’을 지우면 그 몫만 골라 빼낼 수 없으므로, 남은 것만으로 새로 만든다.
 > 
-> **동시 호출 시 순서는 보장하지 않는다** — 서버가 `user_id` 단위로 재계산을 직렬 처리하고, 겹친 요청 중 나중에 커밋된 것이 최종본이 된다(last-writer-wins).
+> **동시 호출 시 순서는 보장하지 않는다** — 서버가 `user_id` 단위로 재계산을 직렬 처리하고, 겹친 요청은 나중에 끝난 것이 최종본이 된다.
 > 
 > **응답은 200 동기다.**
 > 
-> 이 경로에는 LLM도 임베딩 업스트림도 없다(그래서 503·504가 없다).
+> 이 경로에는 LLM도 임베딩도 호출하지 않는다(그래서 503·504가 없다).
 
 #### **입력**
 
@@ -558,17 +578,17 @@
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`user_id`|int|✅|사용자 PK|
-|`idempotency_key`|string|✅|이 재계산 요청의 고유 키(⑧과 같은 규약). 같은 키·같은 본문이면 새로 계산하지 않고 저장된 결과를 200으로 반환. 같은 키에 다른 본문이면 409 `idempotency_conflict`|
-|`onboarding`|object|✅|온보딩 응답 전량. 호출마다 처음부터 다시 만들므로 ‘기억’ 변경으로 부르는 경우에도 온보딩 응답을 다시 실어야 한다. 건너뛴 사용자는 `{}`(빈 객체) — 키를 통째로 빼면 400|
-|`onboarding.reading_times`|string[]|—|읽는 시간대(ONBOARD-001). **최대 5개**. 태그 신호로만 쓴다|
-|`onboarding.criteria`|string[]|—|책 선택 기준(ONBOARD-002). **최대 3개**. 보기는 3개뿐 — `좋아하는 출판사` / `베스트셀러` / `리뷰·별점 등 대중의 평가`. 태그 신호로만 쓴다|
-|`onboarding.categories`|string[]|—|관심 대분류(ONBOARD-003). **최대 3개**. ①·④의 `filters.category`와 같은 값 체계|
-|`onboarding.tags`|string[]|—|세부 태그(ONBOARD-004). **최대 9개**(전체 합산). `categories`와 함께 미리 임베딩해 둔 벡터로 반영. 벡터가 없는 값은 태그 신호로만 쓰고 즉석 임베딩을 호출하지 않는다|
-|`onboarding.liked_book_ids`|int[]|—|마음에 드는 책(ONBOARD-005). **0권 가능, 상한 없음**(개수로 400을 내지 않는다). 서버가 **앞 50권만** 사용. 0권이면 카테고리·태그만으로 생성|
-|`memories`|object[]|—|저장된 취향 기억 전체. `{type, value, vector, dim}` — ⑥ 응답에서 `confidence`·`source_conversation_id`를 뺀 형식이며, 그 두 필드가 함께 와도 무시. 증분이 아니라 전량 재계산. **작가 취향은 온보딩이 아니라 이 경로로만 들어온다(`type: author`).** **최대 500건** — 초과분은 서버가 최근 500건만 사용(400 아님, §5)|
+|`user_id`|int|✅|사용자 ID|
+|`idempotency_key`|string|✅|이 요청의 고유 키. 같은 키·같은 본문이면 다시 계산하지 않고 저장 결과를 200으로 반환 — 응답이 유실돼 재시도해도 프로필이 두 번 바뀌지 않게|
+|`onboarding`|object|✅|온보딩 응답 전체. 매번 처음부터 다시 만들기 때문에 기억만 바뀌어도 온보딩 응답을 다시 보냄. 건너뛴 사용자는 `{}`|
+|`onboarding.reading_times`|string[]|—|읽는 시간대. 최대 5개|
+|`onboarding.criteria`|string[]|—|책 고르는 기준. 최대 3개(보기: 좋아하는 출판사 / 베스트셀러 / 리뷰·별점)|
+|`onboarding.categories`|string[]|—|관심 대분류. 최대 3개. 검색·피드 필터의 카테고리와 같은 값|
+|`onboarding.tags`|string[]|—|세부 태그. 최대 9개|
+|`onboarding.liked_book_ids`|int[]|—|마음에 드는 책 ID. 0권 가능, 상한 없음. 서버는 앞 50권만 씀|
+|`memories`|object[]|—|저장된 취향 기억 전체 `{type, value, vector, dim}`. 매번 전체를 보내 처음부터 다시 계산. 작가 취향은 이 경로로만 들어옴(`type: author`). 최대 500건(넘으면 최근 500건만)|
 
-- `memories[].dim`이 저장 인덱스 차원(1024)과 다르면 400 `invalid_request`.
+- `memories[].dim`이 저장 인덱스 차원(1024)과 다르면 400 `invalid_request`.
 
 #### **출력 (200)**
 
@@ -579,8 +599,8 @@
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`cold_start`|bool|`true`면 취향 정보가 부족해 개인화를 꺼야 하는 상태|
-|`profile_version`|int|**추천 순위에 영향을 주는 값(centroid·태그 가중치)이 바뀔 때만** 1씩 오른다 — 문장·요약만 바뀌는 갱신은 올리지 않는다. ④ 커서에 실려 로그·관측용으로 쓴다 — 스크롤 도중 바뀌어도 410으로 끊지 않는다(§2 ④). `user_profiles`에 쓰는 주체는 AI 서버뿐이며 BE는 직접 쓰지 않는다|
+|`cold_start`|bool|`true`면 취향 정보가 부족해 개인화를 끌 상태|
+|`profile_version`|int|추천 순위에 영향을 주는 값이 바뀔 때만 +1. 피드의 커서에 실려 어느 프로필 기준이었는지 기록|
 
 #### **처리(참고)**
 
@@ -593,30 +613,30 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |**취향 조각**|**벡터 출처**|**언제**|
 |---|---|---|
-|좋아한 책 (`liked_book_ids`)|책 적재 때 만든 문서 벡터 재사용|이미 있음|
-|관심 작가 (`memories` `type: author`)|작가 대표 벡터(그 작가 책들 평균 등)|미리 만들어둠|
-|관심 카테고리·태그|종류가 적어 미리 임베딩|미리 만들어둠|
-|기억 문장|⑥이 추출하며 임베딩|야간 배치, 문장당 1번|
-|`reading_times`·`criteria`|벡터 안 만듦 — 태그 신호로만|—|
+|좋아한 책 (`liked_book_ids`)|책 적재 때 만든 벡터 재사용|이미 있음|
+|관심 작가 (`memories` `type: author`)|작가 대표 벡터(그 작가 책들의 평균 등)|미리 만들어 둠|
+|관심 카테고리·태그|종류가 적어 미리 벡터로|미리 만들어 둠|
+|기억 문장|취향 추출 때 벡터로|야간 배치, 문장당 1번|
+|`reading_times`·`criteria`|벡터 없음 — 태그 신호로만|—|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|400|`invalid_request`|공통 — 입력 형식 위반, `onboarding` 키 누락, 배열 상한 초과(`reading_times` 5 · `criteria` 3 · `categories` 3 · `tags` 9), `memories[].dim` 불일치. **`liked_book_ids` 개수·`memories` 건수 초과는 400이 아니다** — 각각 앞 50권 / 최근 500건만 사용|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·불일치|
-|409|`idempotency_conflict`|같은 `idempotency_key`에 다른 본문. 같은 키·같은 본문은 저장된 결과를 200으로 반환. 클라이언트는 재시도 중단|
-|413|`payload_too_large`|요청 본문이 상한을 넘을 때|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|500|`internal_server_error`|공통 — AI 서버 미처리 예외. LLM·임베딩 무호출 경로라 모델 전면 장애에도 정상 동작|
+|400|`invalid_request`|형식 오류, `onboarding` 누락, 배열 상한 초과(`reading_times` 5 · `criteria` 3 · `categories` 3 · `tags` 9), `memories[].dim` 불일치|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|409|`idempotency_conflict`|같은 `idempotency_key`에 다른 본문. 재시도 중단|
+|413|`payload_too_large`|요청 본문이 상한 초과|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|500|`internal_server_error`|서버 내부 오류|
 
 ---
 
-### **⑧ 쇼핑 에이전트 턴 — `POST /agent/act` (V2)**
+### **⑧ 쇼핑 에이전트 턴 — `POST /agent/act` (V2)**
 
-> 대화 중 쇼핑 의도(“담아줘”, “빼줘”, “3만원 안에서 골라줘”, “재고 있어?”, “1번이랑 3번 뭐 달라”, “배송 언제?”)를 감지해 BE tool을 실행하는 한 턴. **무상태** — 대화 맥락은 요청에 실려 온다. 주문 생성·결제는 범위 밖이며 결제 화면으로의 이동만 안내한다.
+> 대화 중에 나온 쇼핑 요청(“담아줘”, “빼줘”, “3만원 안에서 골라줘”, “재고 있어?”, “1번이랑 3번 뭐 달라”, “배송 언제?”)을 알아듣고 백엔드 기능(tool)을 대신 실행한다. **서버에 대화를 저장하지 않는다** — 대화 맥락은 요청에 담겨 온다. 주문 생성·결제는 범위 밖이며 결제 화면으로의 이동만 안내한다.
 > 
-> 다루는 의도: 실행형(담기·수량편집·장바구니 조회·주문 요약·재고), 선택형(예산·권수·무료배송 채우기 — 후보 조합 전수 열거로 결정적 선택), 비교, 지시어 해소 + 되물음. 제외: ‘제일 취향인 거’, 선물 의도, 단건 Q&A, 취소·환불·결제수단·결제 확정·실시간 배송 추적.
+> 다루는 요청: **시키는 대로 실행**(담기·수량 변경·장바구니 조회·주문 요약·재고), **조건 걸고 골라 담기**(예산·권수·무료배송 안에서 조합을 골라 줌 — 가능한 조합을 전부 따져 본다), **비교**, **“이거·1번”이 어느 책인지 찾기 + 애매하면 되묻기**. 제외: ‘제일 취향인 거’, 선물 의도, 단건 Q&A, 취소·환불·결제수단·결제 확정·실시간 배송 추적.
 
 #### **입력**
 
@@ -637,15 +657,15 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |**필드**|**타입**|**필수**|**설명**|
 |---|---|---|---|
-|`user_id`|int|✅|사용자 PK. BE tool 호출 시 주체 지정|
-|`conversation_id`|string|—|대화 턴 상관관계용(로그·멱등 대조). AI는 저장하지 않는다|
-|`message`|string|✅|이번 턴 발화(1–200자). 로그에서는 가린다|
-|`context_cards`|object[]|—|직전 턴에 제시한 추천 카드. 지시어(“1번·이거”) 해소와 선택형 후보 산정의 재료. 항목: `book_id` · `rank` · `price` · `match_score`(정수 0–100, 카드 표시값 그대로) · `in_stock`. **최대 10개** — ③ 카드가 최대 3장이라 정상값은 3 이하이며, **초과는 400 `invalid_request`**|
-|`focused_book_id`|int?|—|상세 화면 등에서 지목된 도서. “이거·그 책” 해석에 쓴다|
-|`user_context.logged_in`|bool|✅|미로그인 시 LOGIN-001 유도(쓰기 tool 미실행)|
-|`user_context.has_default_address`|bool|✅|미설정 시 주문 요약에서 ADDRESS-001 유도|
-|`allow_tools`|string[]?|—|이번 턴에 허용할 tool 이름 목록. 생략(`null`)하면 §1 tool 표 전체. §1 표에 없는 이름이 들어 있으면 400 `invalid_request`|
-|`idempotency_key`|string|✅|쓰기 tool의 중복 실행 방지 키. **항상 전송하되, 읽기만 하는 턴에서는 서버가 무시한다.** 파생 규칙은 §5|
+|`user_id`|int|✅|사용자 ID. BE 기능을 누구 이름으로 실행할지|
+|`conversation_id`|string|—|대화 ID. 로그·중복 대조용. AI는 저장 안 함|
+|`message`|string|✅|이번 턴의 사용자 메시지(1–200자)|
+|`context_cards`|object[]|—|직전 턴에 보여준 추천 카드. “1번·이거” 같은 지시 표현를 풀고 후보를 고르는 재료. 항목: `book_id` · `rank` · `price` · `match_score` · `in_stock`. 최대 10개, 초과는 400|
+|`focused_book_id`|int?|—|상세 화면 등에서 보고 있던 도서 ID. “이거·그 책” 해석에 씀|
+|`user_context.logged_in`|bool|✅|로그인 여부. 아니면 로그인 화면으로 안내하고 쓰기 기능은 실행 안 함|
+|`user_context.has_default_address`|bool|✅|기본 배송지 여부. 없으면 주문 요약에서 주소 입력으로 안내|
+|`allow_tools`|string[]?|—|이번 턴에 허용할 tool 이름. `null`이면 전부 허용. 위 tool 표에 없는 이름은 400|
+|`idempotency_key`|string|✅|멱등 키(idempotency key). 재시도로 같은 요청이 두 번 와도 장바구니에 두 번 담기지 않게. 읽기만 하는 턴에서는 무시|
 
 #### **출력 (200)**
 
@@ -680,28 +700,26 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`reply`|string|사용자에게 보일 발화. 수치·상태·재고·합계는 `tool_calls[].result`에서만 채운다|
-|`tool_calls`|object[]|실행한 tool과 결과(없으면 `[]`). `recommendations.candidates`는 AI 내부 모듈 호출도 감사 목적으로 여기 기록된다|
-|`tool_calls[].name`|string|§1 tool 표의 이름 또는 `recommendations.candidates`(내부)|
-|`tool_calls[].arguments`|object|tool에 넘긴 인자. BE가 권한·재고를 다시 확인한다|
-|`tool_calls[].result`|object|tool 실행 결과. `recommendations.candidates`는 `{ count, candidates[] }`이고 `candidates[]` 각 항목은 `book_id` + `match_score`(④ 채점) — 가격·재고는 여기 담지 않고 `inventory.check`로 재검증한다(내부 처리 3). 나머지 tool별 result 형식은 예시이며 BE와 별도 합의로 확정한다|
-|`tool_calls[].grounded`|bool|`false`면 그 tool 결과가 발화를 뒷받침하지 못함. 규칙은 아래 grounding 판정|
-|`resolved_reference`|object?|지시어 해석 결과 `{ ref, book_ids, confidence }`. `confidence < 0.6`이면 `reply`가 되물음이고 `tool_calls`는 `[]`. 해소가 필요 없으면 `null`|
-|`selection`|object?|**선택형**일 때만 `{ goal, constraints, chosen[], total_price, alternatives_considered }`. 선택형이 아니면 `null`|
-|`buttons`|object[]|인라인 버튼(없으면 `[]`). `action` 값은 §5 “버튼 action 통합 표” 참조|
+|`reply`|string|사용자에게 보여줄 답변. 가격·재고·수량·합계는 tool 결과에서만 가져옴|
+|`tool_calls`|object[]|실행한 tool과 결과. 없으면 `[]`. 내부 후보 추천(`recommendations.candidates`)도 기록용으로 포함|
+|`tool_calls[].name`|string|tool 이름(위 표) 또는 `recommendations.candidates`|
+|`tool_calls[].arguments`|object|tool에 넘긴 인자. 권한·재고는 BE가 다시 확인|
+|`tool_calls[].result`|object|tool 실행 결과. 내부 후보 추천은 `{ count, candidates[]: {book_id, match_score} }`. 나머지 형식은 예시이며 BE와 합의해 확정|
+|`tool_calls[].grounded`|bool|`false`면 그 결과가 답변 내용을 뒷받침하지 못함. 판정 규칙은 아래|
+|`resolved_reference`|object?|“이거·1번”이 가리키는 책을 찾은 결과 `{ ref, book_ids, confidence }`. confidence(0–1, 화면 비노출) 0.6 미만이면 되물음(`tool_calls: []`). 해석할 게 없으면 `null`|
+|`selection`|object?|“예산 안에서 N권”처럼 **조건 걸고 골라 담을 때만** `{ goal, constraints, chosen[], total_price, alternatives_considered }`. 아니면 `null`|
+|`buttons`|object[]|인라인 버튼. 없으면 `[]`. `action` 값은 문서 끝 버튼 action 표에|
 
-> `resolved_reference.confidence`는 0–1 되물음 판정용이며 화면에 표시하지 않는다(§5 점수 예외).
+#### **grounding 규칙**
 
-#### **grounding 판정 규칙**
-
-1. 발화에 담긴 **수치·상태**(가격·재고·수량·합계·별점)는 반드시 `tool_calls[].result`에서만 주입한다.
-2. 특정 수치를 뒷받침한 tool 결과가 없으면 → 그 tool_call의 `grounded: false`로 기록하고, **가능하면 해당 문장만 축약·제거**해 200으로 응답한다.
-3. 축약해도 발화의 핵심 주장(사용자가 요청한 행동의 결과)이 근거 미확보로 남으면 → **발화 전체를 폐기하고 422 `grounding_failed`**. 클라이언트는 발화를 표시하지 않고 일반 안내로 대체한다.
-4. 되물음(1단계 confidence 미달)·범위 밖 안내·BE tool 실패 흡수는 **모두 200**이다(발화로 안내, `tool_calls`에 실패 기록).
+1. 답변에 담긴 **수치·상태**(가격·재고·수량·합계·별점)는 반드시 `tool_calls[].result`에서만 주입한다.
+2. 특정 수치를 뒷받침한 tool 결과가 없으면 → 그 tool_call의 `grounded: false`로 기록하고, **가능하면 해당 문장만 축약·제거**해 200으로 응답한다.
+3. 줄여도 답변의 핵심 주장(사용자가 요청한 행동의 결과)이 근거 미확보로 남으면 → **답변 전체를 버리고 422 `grounding_failed`**. 클라이언트는 답변을 표시하지 않고 일반 안내로 대체한다.
+4. 되물음(1단계 confidence 미달)·범위 밖 안내·BE tool 실패 흡수는 **모두 200**이다(답변으로 안내, `tool_calls`에 실패 기록).
 
 #### **출력 예시 — 유형별**
 
-**실행형 · 담기**
+**시키는 대로 실행 · 담기**
 
 ```python
 { "message": "agent_success",
@@ -727,7 +745,7 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
                  { "label": "아니요", "action": "dismiss" } ] } }
 ```
 
-**비교** (`book.detail` 읽기 tool 사용)
+**비교** (`book.detail` 읽기 tool 사용)
 
 ```python
 { "message": "agent_success",
@@ -757,29 +775,29 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|200|`agent_success`|정상. **되물음 · 범위 밖 안내 · BE tool 실패 흡수도 전부 200**(발화로 안내, `tool_calls`에 실패 기록)|
-|401|`unauthorized`|공통 — 서비스 토큰 누락·무효|
-|409|`idempotency_conflict`|같은 `idempotency_key`에 다른 본문. 같은 키·같은 본문은 저장된 결과를 200으로 반환. 클라이언트는 재시도 중단|
-|422|`grounding_failed`|grounding 규칙 3단계 — 발화 전체 폐기. 클라이언트는 발화 미표시 + 일반 안내|
-|429|`rate_limited`|공통 — 호출 한도 초과. `Retry-After` 동반|
-|503|`upstream_unavailable`|업스트림(LLM) 한도·장애. `Retry-After` 만큼 지연 후 재시도|
-|504|`generation_timeout`|생성 30초 초과. 재시도 유도|
-|400 · 500|`invalid_request` · `internal_server_error`|공통(§5)|
+|200|`agent_success`|정상. 되물음·범위 밖 안내·BE tool 실패도 200(답변으로 안내하고 `tool_calls`에 실패 기록)|
+|401|`unauthorized`|서비스 토큰 없음·불일치|
+|409|`idempotency_conflict`|같은 `idempotency_key`에 다른 본문. 재시도 중단|
+|422|`grounding_failed`|답변의 핵심 주장을 tool 결과로 뒷받침하지 못해 답변을 통째로 버림. 클라이언트는 일반 안내로 대체|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
+|503|`upstream_unavailable`|업스트림 LLM 장애·한도. `Retry-After` 뒤 재시도|
+|504|`generation_timeout`|생성 30초 초과|
+|400 · 500|`invalid_request` · `internal_server_error`|형식 오류 · 서버 내부 오류|
 
 #### **내부 처리 (요청 1건에 끝남)**
 
-1. **지시어 해소** — `"N번"` → `context_cards[N-1]` · `"이거·그 책"` → `focused_book_id`. `confidence < 0.6` → 되물음 발화, tool 미실행
-2. **의도 분류** — 담기 / 수량편집 / 장바구니 조회 / 주문 요약 / 재고 / 선택형 / 비교
-3. **tool 루프** — 상한 3스텝, 독립 호출은 병렬. 쓰기 tool엔 파생 멱등키(`{idempotency_key}:{tool_call_index}`, §5) 전달
-    - 선택형 → `recommendations.candidates`(내부) → `inventory.check`/`book.detail`로 가격·재고 재검증 → 예산·재고 필터 후 `match_score` 합이 최대인 조합 → `[담기]` 확인 버튼. `selection.chosen[].price`·`total_price`는 재검증된 값이다(`context_cards[].price`는 직전 턴 스냅샷이라 쓰지 않는다)
-4. **grounding** — 위 “grounding 판정 규칙” 적용
-5. `reply` + `buttons` + `resolved_reference`(+ `selection`) 조립
+1. **“이거·1번”이 어느 책인지 찾기** — `"N번"` → `context_cards[N-1]` · `"이거·그 책"` → `focused_book_id`. `confidence < 0.6` → 되묻는 답변, tool 미실행
+2. **요청 분류** — 담기 / 수량 변경 / 장바구니 조회 / 주문 요약 / 재고 / 골라 담기 / 비교
+3. **tool 루프** — 상한 3스텝, 독립 호출은 병렬. 쓰기 tool엔 파생 멱등 키(`{idempotency_key}:{tool_call_index}`) 전달
+    - 골라 담기 → `recommendations.candidates`(내부) → `inventory.check`/`book.detail`로 가격·재고 재검증 → 예산·재고 필터 후 `match_score` 합이 최대인 조합 → `[담기]` 확인 버튼. `selection.chosen[].price`·`total_price`는 재검증된 값이다(`context_cards[].price`는 직전 턴 스냅샷이라 쓰지 않는다)
+4. **grounding** — 위 “grounding 규칙” 적용
+5. `reply` + `buttons` + `resolved_reference`(+ `selection`) 조립
 
 ---
 
-### **⑨ 서버 상태 점검 — `GET /health`**
+### **⑨ 서버 상태 점검 — `GET /health`**
 
-> 배포·모니터링용 상태 점검. 요청 본문과 인증이 없으며, 응답 봉투(§5)의 유일한 예외다. **인증이 없는 대신 이 엔드포인트는 네트워크 레벨(방화벽·서비스 메시)에서 내부망으로만 노출한다** — `version`(커밋 해시)·컴포넌트 상태가 외부에 나가지 않도록.
+> 배포·모니터링용 상태 점검. 요청 본문과 인증이 없으며, 응답 envelope의 유일한 예외다. **인증이 없는 대신 네트워크 레벨에서 내부망에만 노출한다** — 커밋 해시·구성 요소 상태가 밖으로 나가지 않도록.
 
 #### **입력**
 
@@ -796,17 +814,17 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |**필드**|**타입**|**설명**|
 |---|---|---|
-|`status`|enum|`ok` · `degraded`(일부 장애) · `down`(503일 때만)|
+|`status`|enum|`ok` · `degraded`(일부 장애) · `down`(503일 때)|
 |`version`|string|배포된 커밋 해시 7자|
-|`components`|object|항상 온다. 각 값은 `ok` · `unavailable`|
-|`components.gateway` · `.llm` · `.embedding`|enum|모델 게이트웨이 · LLM 백엔드 · 임베딩 백엔드 상태|
-|`components.database` · `.vector_index`|enum|PostgreSQL · pgvector 인덱스 상태|
+|`components`|object|항상 있음. 각 값은 `ok` · `unavailable`|
+|`components.gateway` · `.llm` · `.embedding`|enum|모델 게이트웨이 · LLM · 임베딩 백엔드 상태|
+|`components.database` · `.vector_index`|enum|DB · 벡터 인덱스 상태|
 
 #### **에러**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
-|503|(봉투 미적용) 본문 `{"status":"down"}`|부분 장애(`degraded` · 200)를 넘어 서비스 전체가 응답 불능일 때|
+|503|(envelope 없이) 본문 `{"status":"down"}`|일부 장애를 넘어 서버 전체가 응답 불능일 때|
 
 인증 예외 엔드포인트라 401은 발생하지 않으며, 요청 본문이 없어 400도 해당 없다.
 
@@ -816,7 +834,7 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 **연동 구조 설명**
 
-북적북적은 **책을 파는 커머스**다. 회원·카탈로그·장바구니·주문·결제는 전부 백엔드가 한다. AI 서버는 그 위에 “무엇을 보여줄지”를 얹는다 — 검색 순위, 챗봇이 골라주는 3권, 홈 피드, 도서 상세의 추천 이유, 그 바탕인 취향 프로필. 재고·가격·결제에는 관여하지 않는다.
+북적북적은 **책을 파는 커머스**다. 회원·카탈로그·장바구니·주문·결제는 전부 백엔드가 한다. AI 서버는 그 위에 “무엇을 보여줄지”를 얹는다 — 검색 순위, 챗봇이 골라주는 3권, 홈 피드, 도서 상세의 추천 이유, 그 바탕인 취향 프로필. 재고·가격·결제에는 관여하지 않는다.
 
 ```mermaid
 flowchart TB
@@ -832,7 +850,7 @@ flowchart TB
     end
     BE -->|온보딩 완료 · 기억 변경| F5
     BE -->|검색어| F1
-    BE -->|발화| F2
+    BE -->|사용자 메시지| F2
     BE -->|홈 진입| F3
     BE -->|추천 카드 클릭| F4
     BE -->|쇼핑 요청| AG
@@ -845,35 +863,35 @@ flowchart TB
 
 **핵심 설계 원칙**
 
-- **프론트엔드는 AI 서버를 직접 부르지 않는다.** 모든 호출이 백엔드를 거친다. 로그인 확인은 백엔드에서 끝나고, AI 서버는 백엔드가 보낸 요청인지만 확인한다.
-- **검색과 홈 피드는 LLM을 쓰지 않는다.** LLM이 멈춰도 책을 찾고 담고 사는 길은 열려 있다. 같이 멈추는 것은 챗봇 추천(③)과 도서 상세의 추천 이유(⑤, `context: chat`)뿐이다 — 그마저도 ⑤는 `llm-off` 강등으로 규칙 축약 이유를 낸다.
-- **취향 프로필이 개인화의 단일 소스다.** ⑦이 만들어 두면 ③·④·⑤(`context: feed`)가 같은 것을 본다. 사용자가 기억을 지우면 ⑦을 다시 불러 새로 만들고, 화면들의 추천이 함께 바뀐다.
-- **AI 서버는 대화를 저장하지 않는다.** 조건과 최근 대화는 클라이언트가 들고 다니며 매 턴 보낸다. 서버가 사용자별 상태를 갖지 않아 요청이 어느 서버로 가도 같은 대화가 이어진다.
-- **V1의 화살표는 백엔드 → AI 한 방향뿐이다.** 반대 방향은 V2 쇼핑 에이전트에만 생긴다. 공유 DB에도 AI 서버가 쓰는 것은 도서 임베딩·취향 프로필·추천 이유 캐시 셋뿐이다.
+- **프론트엔드는 AI 서버를 직접 부르지 않는다.** 모든 호출이 백엔드를 거친다. 로그인 확인은 백엔드에서 끝나고, AI 서버는 백엔드가 보낸 요청인지만 확인한다.
+- **검색과 홈 피드는 LLM을 쓰지 않는다.** LLM이 멈춰도 책을 찾고 담고 사는 길은 열려 있다. 같이 멈추는 것은 챗봇 추천과 도서 상세의 추천 이유뿐이고, 상세 이유는 그때도 규칙으로 만든 짧은 이유를 낸다.
+- **취향 프로필이 개인화의 단일 소스다.** 프로필 API가 만들어 두면 챗봇·피드·상세 이유가 같은 것을 본다. 사용자가 기억을 지우면 프로필을 다시 만들고, 화면들의 추천이 함께 바뀐다.
+- **AI 서버는 대화를 저장하지 않는다.** 조건과 최근 대화는 클라이언트가 들고 다니며 요청마다 보낸다. 서버가 사용자별 상태를 갖지 않아 요청이 어느 서버로 가도 같은 대화가 이어진다.
+- **V1의 화살표는 백엔드 → AI 한 방향뿐이다.** 반대 방향은 V2 쇼핑 에이전트에만 생긴다. 공유 DB에도 AI 서버가 쓰는 것은 도서 임베딩·취향 프로필·추천 이유 캐시 셋뿐이다.
 
 **화면 ↔︎ 엔드포인트 매핑**
 
 |**화면**|**트리거**|**엔드포인트**|
 |---|---|---|
-|홈 검색바 → 검색 결과|검색 실행|① `/search`|
-|검색 결과 0건|응답 필드|①의 `fallback`|
-|홈 “이런 책 어때요?” · 추천 도서 더보기|화면 로드|④ `/recommendations/feed`|
+|홈 검색바 → 검색 결과|검색 실행|`/search`|
+|검색 결과 0건|응답 필드|`/search`의 `fallback`|
+|홈 “이런 책 어때요?” · 추천 도서 더보기|화면 로드|`/recommendations/feed`|
 |책 랭킹 더보기|화면 로드|— (BE 카탈로그. 개인화가 없어 AI 범위 밖)|
-|AI 추천 탭 진입|새 대화 시작|— (진입할 때마다 새 대화. 상세 왕복은 진입이 아님)|
-|챗봇|질의 전송|③ `/recommendations/chat`|
-|챗봇 [＋] 사진 전송 (V2)|사진 전송|③ `/recommendations/chat` — `image_ref` 이미지 턴|
-|도서 상세 “짧은 추천 이유” · “긴 추천 이유”|**챗봇 카드 경유**(⑤ `context: chat`) 또는 **홈 추천 카드 경유**(⑤ `context: feed`) — 홈 검색 결과·책 랭킹·직접 진입(딥링크)에는 두 섹션이 없다|짧은 것은 카드가 이미 들고 온 `reason_short`(chat = ③ `cards[].reason_short` / feed = ④ `items[].reason_short`) 그대로, 긴 것은 ⑤ `/books/{bookId}/match-reason`의 `reason_long`(chat = `reason_ref`로 호출 / feed = `context: feed`로 호출, `reason_ref` 없음)|
-|야간 배치 (V2)|종료된 세션 단위로 자동|⑥ `/preferences/extractions`|
-|온보딩 완료 · ‘기억’ 변경|자동|⑦ `/preferences/profile`|
-|챗봇 쇼핑 요청 (V2)|의도 감지|⑧ `/agent/act`|
+|AI 추천 탭 진입|새 대화 시작|— (진입할 때마다 새 대화. 상세를 봤다가 돌아오는 것은 진입이 아님)|
+|챗봇|메시지 전송|`/recommendations/chat`|
+|챗봇 [＋] 사진 전송 (V2)|사진 전송|`/recommendations/chat` — `image_ref` 이미지 턴|
+|도서 상세 “짧은 추천 이유” · “긴 추천 이유”|챗봇 카드 또는 홈 추천 카드로 들어왔을 때. 검색·랭킹·직접 진입에는 없음|짧은 이유 = 카드의 `reason_short`, 긴 이유 = `/books/{bookId}/match-reason`의 `reason_long`|
+|야간 배치 (V2)|끝난 세션 단위로 자동|`/preferences/extractions`|
+|온보딩 완료 · ‘기억’ 변경|자동|`/preferences/profile`|
+|챗봇 쇼핑 요청 (V2)|쇼핑 의도 감지|`/agent/act`|
 
 ---
 
 ## **4. API 호출 예시와 예시 응답**
 
-서버 구현 전이라 응답은 **명세 기준 예상 응답**이다. 구현 직후 고정 질의 셋 30개 × 3회로 실측해 실제 응답으로 교체한다.
+서버 구현 전이라 응답은 **명세 기준 예상 응답**이다. 구현 직후 고정 질문 30개 × 3회로 실측해 실제 응답으로 교체한다.
 
-### **예시 1: AI 검색 `POST /search`**
+### **예시 1: AI 검색 `POST /search`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/search> \
@@ -890,7 +908,7 @@ curl -X POST <https://ai.internal.bookjeok.com/search> \
             "next_cursor": "eyJ…(서명됨)", "fallback": null } }
 ```
 
-### **예시 2: 텍스트 임베딩 `POST /embeddings`**
+### **예시 2: 텍스트 임베딩 `POST /embeddings`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
@@ -903,7 +921,7 @@ curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
   "data": { "vectors": [[0.0123, -0.0456, "…"]], "dim": 1024, "model": "bge-m3-2026q3" } }
 ```
 
-### **예시 3: 대화형 도서 추천 `POST /recommendations/chat`**
+### **예시 3: 챗봇 도서 추천 `POST /recommendations/chat`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
@@ -927,7 +945,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
             "degraded": false } }
 ```
 
-### **예시 4: 표지 사진 인식 (V2) — `POST /recommendations/chat` 이미지 턴**
+### **예시 4: 표지 사진 인식 (V2) — `POST /recommendations/chat` 이미지 턴**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
@@ -953,7 +971,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
             "degraded": false } }
 ```
 
-응답 — 후보가 여럿이라 확정하지 못한 경우(`spec.anchor_book`은 갱신하지 않는다):
+응답 — 후보가 여럿이라 확정하지 못한 경우(`spec.anchor_book`은 업데이트하지 않는다):
 
 ```python
 { "message": "recommend_success",
@@ -971,7 +989,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
             "degraded": false } }
 ```
 
-### **예시 5: 개인화 추천 피드 `POST /recommendations/feed`**
+### **예시 5: 개인화 추천 피드 `POST /recommendations/feed`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
@@ -988,9 +1006,9 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
             "next_cursor": "eyJ…(서명됨)", "cold_start": false } }
 ```
 
-### **예시 6: 도서 추천 이유 상세 `POST /books/{bookId}/match-reason`**
+### **예시 6: 도서 추천 이유 상세 `POST /books/{bookId}/match-reason`**
 
-첫 탭 — 캐시 미적중이라 LLM으로 생성하고 `reason_ref` 키로 저장한다(`cached: false`):
+첫 탭 — 저장된 게 없어 LLM으로 만들고 `reason_ref` 키로 저장한다(`cached: false`):
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
@@ -1006,7 +1024,7 @@ curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
             "cached": false } }
 ```
 
-같은 카드를 다시 탭 — 캐시 적중, LLM 호출 없음:
+같은 카드를 다시 탭 — 저장된 것을 그대로 반환, LLM 호출 없음:
 
 ```python
 { "message": "reason_success",
@@ -1016,7 +1034,7 @@ curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
             "cached": true } }
 ```
 
-`context: feed` — LLM 없이 프로필로 재조립(`match_score`·`reason_ref` 미전송):
+`context: feed` — LLM 없이 프로필로 재구성(`match_score`·`reason_ref` 미전송):
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
@@ -1032,7 +1050,7 @@ curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
             "cached": true } }
 ```
 
-### **예시 7: 취향 기억 추출 (V2) `POST /preferences/extractions`**
+### **예시 7: 취향 기억 추출 (V2) `POST /preferences/extractions`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
@@ -1048,9 +1066,9 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
             "nothing_found": false } }
 ```
 
-### **예시 8: 취향 프로필 생성·재계산 `POST /preferences/profile`**
+### **예시 8: 취향 프로필 생성·재계산 `POST /preferences/profile`**
 
-온보딩 완료 — 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다.
+온보딩 완료 — 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다.
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
@@ -1063,7 +1081,7 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
   "data": { "cold_start": false, "profile_version": 1 } }
 ```
 
-### **예시 9: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
+### **예시 9: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
 
 ```python
 curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
@@ -1081,7 +1099,7 @@ curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
             "buttons": [ { "label": "장바구니 보기", "action": "navigate", "target": "CART-001" } ] } }
 ```
 
-### **예시 10: 서버 상태 점검 `GET /health`**
+### **예시 10: 서버 상태 점검 `GET /health`**
 
 ```python
 curl <https://ai.internal.bookjeok.com/health>
@@ -1099,65 +1117,65 @@ curl <https://ai.internal.bookjeok.com/health>
 
 |**규약**|**내용**|
 |---|---|
-|응답 봉투|모든 응답은 `{ "message": <상태 문자열>, "data": <payload 또는 null> }`. **`/health`만 예외**|
-|필드 완결성|**문서화된 응답 필드는 응답에 항상 존재한다.** 빈 값은 `null` · `[]` · `{}`로 채운다. “이미지 턴에만”, “0건일 때만” 같은 조건부 필드도 그 외 상황에서 `null`로 존재한다 **빈 결과(0건·카드 없음·인식 실패·추출 없음)는 에러가 아니라 200이다.**|
-|오류 본문|성공과 같은 봉투에 `data: null`. 사유는 `message`의 언더바 문자열|
-|인증|BE→AI는 서비스 토큰(`Authorization: Bearer`), 누락·불일치는 401. `/health`는 예외이며 네트워크 레벨에서 내부망으로만 노출|
-|인증 · V2 역방향 (⑧)|AI→BE tool 호출도 **같은 내부망 신뢰 경계** 안이며, 방향 전용 서비스 토큰(BE가 AI에 발급, `Authorization: Bearer`)으로 인증한다. 별도 사용자 위임 토큰은 쓰지 않는다 — **리소스 소유권 검증은 BE가 tool 실행 시 `arguments`의 `user_id`(＝`/agent/act` 요청의 `user_id`) 기준으로 자체 재확인**한다(§1 tool 표 “본인만”·“BE가 재고·권한 재검증”). blast radius는 장바구니 담기·수정·조회 수준이며 주문 생성·결제 확정은 이 시스템 밖이다|
-|상관관계 ID|모든 요청에 `X-Request-Id` 헤더를 권장한다. 없으면 서버가 발급하고 응답 헤더로 되돌린다. 로그·분산 추적의 조인 키|
-|상한 초과 처리|**개수 상한 초과 = 서버가 최근 N개만 사용하고 200으로 응답**(`recent_turns` 20 · ⑥ `conversation` 40 · ⑦ `liked_book_ids` 50 · ⑦ `memories` 500). **항목 길이·형식·값 범위 위반 = 400 `invalid_request`**. **`size` 상한(①④ 50) 초과 = 400**. 예외 — ⑧ `context_cards`(최대 10)는 초과 시 truncate가 아니라 400 (앞을 자르면 `"N번"` 해석이 어긋남)|
-|점수 필드|**사용자에게 보이는** 점수는 `match_score`(0–100) 하나다. 0–1 중간 점수는 응답에 싣지 않는다|
-|점수 필드 · 예외|화면에 표시하지 않고 BE/클라이언트가 임계 비교에만 쓰는 0–1 값: ⑥ `extractions[].confidence` · ⑧ `resolved_reference.confidence` · ③ `recognition.candidates[].confidence`|
-|강등 헤더|`X-Degraded` — 200 응답에만. `keyword-only`(①) · `rule-only`(④) · `llm-off`(⑤). BE가 FE로 전달한다|
-|강등 · 본문 노출|③은 강등을 헤더가 아니라 본문 `data.degraded`로 노출한다 — SSE로 응답 시 200 헤더가 이미 나간 뒤라 헤더를 추가할 수 없기 때문|
-|재시도 헤더|`Retry-After` — 429·503에만|
-|대화 원문|AI 서버는 저장하지 않고 요청 로그에서 가린다. V1은 세션 안에서만, V2 스레드 보관은 BE 책임|
-|식별자|`book_id`·`user_id`는 커머스 정수 PK. 모든 엔드포인트에서 평면 `user_id`로 쓴다|
-|이미지 입력|BE가 올리고 **Pre-signed URL**을 `image_ref`로 넘긴다. AI 서버는 이미지를 저장하지 않는다|
-|멱등 키|⑦·⑧의 `idempotency_key`는 같은 이름·같은 규약. 같은 키·같은 본문 = 저장 결과 200 반환, 같은 키·다른 본문 = 409 `idempotency_conflict`. **키·결과 매핑은 최소 24h 보관**한다|
-|멱등 키 · tool 파생 (⑧)|한 턴에서 쓰기 tool이 여러 번 나갈 수 있으므로(예: `cart.update` + `cart.add`), BE로 넘기는 tool별 멱등키는 **`{idempotency_key}:{tool_call_index}`** 로 파생한다(`tool_call_index` = 그 턴 `tool_calls[]`에서의 0-기반 위치). 턴 전체의 재시도 판정은 요청 본문의 `idempotency_key`로, 개별 쓰기의 중복 방지는 파생 키로 한다|
-|커서 · 방식|목록 엔드포인트(①·④)는 커서 방식. 요청 `cursor` / 응답 `next_cursor`, 마지막은 `null`|
-|커서 · 불투명|서버가 **HMAC로 서명한 불투명 문자열**이다. 클라이언트는 해석·생성하지 않는다. 서명 불일치·변조는 410 `cursor_expired`로 처리|
-|커서 · 만료|발급 후 30분. 만료·해석 불가이거나 검색어·필터·정렬·강등 모드가 다르면 `410 cursor_expired`|
-|커서 · 이어 붙이기|**④만** 발급 이후 생긴 조회·구매 이력을 제외 대상에서 뺀다|
+|응답 envelope|모든 응답은 `{ "message": <상태 문자열>, "data": <내용 또는 null> }`. `/health`만 예외|
+|필드 완결성|문서에 적힌 응답 필드는 항상 존재. 빈 값은 `null` · `[]` · `{}`. 조건부 필드도 해당 없을 땐 `null`. 빈 결과(0건·카드 없음·인식 실패·추출 없음)는 오류가 아니라 200|
+|오류 본문|성공과 같은 envelope에 `data: null`. 사유는 `message`의 문자열|
+|인증|BE→AI는 서비스 토큰(`Authorization: Bearer`). 없거나 틀리면 401. `/health`는 예외이며 내부망에서만 접근|
+|인증 · V2 역방향|AI→BE tool 호출도 같은 내부망 안이며 방향 전용 서비스 토큰(BE가 AI에 발급)으로 인증. 사용자 위임 토큰은 따로 쓰지 않음 — 누구 장바구니인지는 BE가 tool 인자의 `user_id`로 다시 확인. 영향 범위가 장바구니 담기·수정·조회 수준이고 주문·결제는 이 시스템 밖이라 이 정도로 둠|
+|상관관계 ID|모든 요청에 `X-Request-Id` 헤더 권장. 없으면 서버가 만들어 응답 헤더로 돌려줌. 로그를 이어 붙이는 키|
+|상한 초과 처리|개수 상한 초과는 최근 N개만 쓰고 200(`recent_turns` 20 · `conversation` 40 · `liked_book_ids` 50 · `memories` 500). 항목 길이·형식·값 범위 위반과 `size` 50 초과는 400. 예외 — `context_cards`(최대 10)는 초과 시 400(앞을 자르면 “N번” 해석이 어긋남)|
+|점수 필드|사용자에게 보이는 점수는 `match_score`(0–100)뿐|
+|점수 필드 · 예외|화면에 안 보이고 BE·클라이언트 판정에만 쓰는 0–1 값: 취향 추출 `confidence` · 지시 표현 해석 `confidence` · 표지 후보 `confidence`|
+|축소 알림 헤더|`X-Degraded` — 축소 응답일 때만 붙는다. `keyword-only`(검색) · `rule-only`(피드) · `llm-off`(상세 이유). BE가 FE로 전달|
+|축소 알림 · 본문|챗봇 추천은 헤더 대신 본문 `data.degraded`로 알림 — 스트리밍이면 200 헤더가 먼저 나가 헤더를 못 붙이기 때문|
+|재시도 헤더|`Retry-After` — 429·503에만|
+|대화 원문|AI 서버는 저장하지 않고 로그에서도 가림. V1은 세션 안에서만, V2 스레드 보관은 BE 몫|
+|식별자|`book_id`·`user_id`는 커머스의 정수 ID|
+|이미지 입력|BE가 올리고 Pre-signed URL을 `image_ref`로 넘김. AI 서버는 이미지를 저장하지 않음|
+|멱등 키(idempotency key)|`/preferences/profile`·`/agent/act`의 `idempotency_key`는 같은 규약. 같은 키·같은 본문 = 저장 결과 200, 같은 키·다른 본문 = 409. 키·결과 매핑은 최소 24시간 보관|
+|멱등 키 · tool 파생|한 턴에 쓰기 tool이 여러 번 나갈 수 있어, BE로 넘기는 tool별 키는 `{idempotency_key}:{tool_call_index}`(그 턴에서의 순번, 0부터). 턴 전체 재시도는 본문 키로, 개별 쓰기 중복은 파생 키로 막음|
+|커서 · 방식|목록 API(검색·피드)는 커서 방식. 요청 `cursor` / 응답 `next_cursor`, 마지막은 `null`|
+|커서 · 불투명|서버가 서명한 문자열이라 클라이언트는 해석·생성하지 않음. 위조·변조는 410|
+|커서 · 만료|발급 후 30분. 만료됐거나 검색어·필터·정렬·축소 모드가 다르면 410|
+|커서 · 이어 붙이기|피드만, 커서 발급 이후 생긴 조회·구매 이력은 제외 대상에서 뺌(스크롤이 밀리지 않게)|
 
 ### **버튼 action 통합 표**
 
-③·⑧이 응답 `buttons[].action`에 쓰는 값의 전체 목록이다. 클라이언트는 이 합집합을 처리한다.
+챗봇·쇼핑 에이전트가 응답 `buttons[].action`에 쓰는 값의 전체 목록이다. 클라이언트는 이 합집합을 처리한다.
 
 |**action**|**쓰는 곳**|**동반 필드**|**의미**|
 |---|---|---|---|
-|`library_add`|③ (이미지 턴)|`book_id`|나의 도서관에 담기|
-|`confirm_book`|③ (이미지 턴, 인식 후보)|`book_id`|인식 후보 중 이 책으로 확정|
-|`retake`|③ (이미지 턴)|—|표지 재촬영|
-|`confirm_reference`|⑧|`book_id`|되물음·비교에서 지목한 책 확정|
-|`confirm_selection`|⑧ (선택형)|`book_ids`|선택형 결과 조합을 장바구니에 담기|
-|`reselect`|⑧ (선택형)|—|다른 조합으로 다시 고르기|
-|`confirm_order`|⑧|—|주문 요약 확인 → 결제 화면으로 이동|
-|`open_book`|⑧|`book_id`|도서 상세로 이동|
-|`navigate`|③·⑧|`target`(화면 ID)|지정 화면으로 이동|
-|`dismiss`|③·⑧|—|제안 닫기|
+|`library_add`|챗봇 (이미지 턴)|`book_id`|나의 도서관에 담기|
+|`confirm_book`|챗봇 (이미지 턴, 인식 후보)|`book_id`|인식 후보 중 이 책으로 확정|
+|`retake`|챗봇 (이미지 턴)|—|표지 재촬영|
+|`confirm_reference`|쇼핑 에이전트|`book_id`|되물음·비교에서 지목한 책 확정|
+|`confirm_selection`|쇼핑 에이전트 (골라 담기)|`book_ids`|고른 조합을 장바구니에 담기|
+|`reselect`|쇼핑 에이전트 (골라 담기)|—|다른 조합으로 다시 고르기|
+|`confirm_order`|쇼핑 에이전트|—|주문 요약 확인 → 결제 화면으로 이동|
+|`open_book`|쇼핑 에이전트|`book_id`|도서 상세로 이동|
+|`navigate`|챗봇·쇼핑 에이전트|`target`(화면 ID)|지정 화면으로 이동|
+|`dismiss`|챗봇·쇼핑 에이전트|—|제안 닫기|
 
 ### **공통 에러 (모든 엔드포인트)**
 
 |**상태**|**message**|**언제**|
 |---|---|---|
 |400|`invalid_request`|입력 형식·길이·범위 위반|
-|401|`unauthorized`|서비스 토큰 누락·불일치 (`/health` 제외)|
+|401|`unauthorized`|서비스 토큰 없음·불일치(`/health` 제외)|
 |413|`payload_too_large`|요청 본문이 엔드포인트별 상한을 초과|
-|429|`rate_limited`|호출 한도 초과. `Retry-After` 동반|
+|429|`rate_limited`|호출 한도 초과. `Retry-After` 헤더(대기 초)를 함께 보냄|
 |500|`internal_server_error`|서버 내부 오류|
 
 ### **스트리밍 전송 (SSE)**
 
-③은 `Content-Type: text/event-stream`으로 응답할 수 있다. 이벤트는 셋뿐이다.
+챗봇 추천은 `Content-Type: text/event-stream`으로 응답할 수 있다. 이벤트는 셋뿐이다.
 
 |**이벤트**|**`data`**|**언제**|
 |---|---|---|
-|`delta`|`{"text": "…"}`|`reply` 토큰 조각. 0회 이상|
-|`done`|`{message, data}` 봉투 전체 — `cards`·`spec`·`buttons`·`degraded` 포함|정상 종료. **반드시 1회**|
-|`error`|§5 오류 본문 그대로 (`{message, data: null}`)|실패 종료|
+|`delta`|`{"text": "…"}`|`reply`의 글자 조각. 0회 이상|
+|`done`|`{message, data}` envelope 전체 — `cards`·`spec`·`buttons`·`degraded` 포함|정상 종료. 반드시 1회|
+|`error`|오류 envelope 그대로 (`{message, data: null}`)|실패 종료|
 
-- **V1은 `done`만 보낸다.**
-- `error` 이벤트가 따로 있는 이유는 **200 OK 헤더가 나간 뒤에는 상태 코드를 바꿀 수 없기 때문**이다. 상태 코드로 판정하던 클라이언트는 `error` 이벤트의 **`message`** 값을 같은 자리에 쓰면 된다(에러 식별자는 봉투의 `message` 필드 하나로 통일한다 — 별도 `code` 필드는 없다).
-- `EventSource`는 끊기면 재연결해 LLM을 다시 부르므로, `fetch` + `ReadableStream`으로 읽는다.
+- **V1은 `done`만 보낸다.**
+- `error` 이벤트가 따로 있는 이유는 **200 OK 헤더가 나간 뒤에는 상태 코드를 바꿀 수 없기 때문**이다. 상태 코드로 판정하던 클라이언트는 `error` 이벤트의 **`message`** 값을 같은 자리에 쓰면 된다(에러 식별자는 응답 envelope의 `message` 필드 하나로 통일한다 — 별도 `code` 필드는 없다).
+- `EventSource`는 끊기면 재연결해 LLM을 다시 부르므로, `fetch` + `ReadableStream`으로 읽는다.
