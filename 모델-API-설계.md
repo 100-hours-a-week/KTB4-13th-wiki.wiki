@@ -894,8 +894,8 @@ flowchart TB
 ### **예시 1: AI 검색 `POST /search`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/search> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/search \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -H "X-Request-Id: req_20260907_0001" \
   -d '{"query":"쓸쓸하고 담담한 위로","filters":{"category":"에세이"},"sort":"relevance","size":15}'
 ```
@@ -911,8 +911,8 @@ curl -X POST <https://ai.internal.bookjeok.com/search> \
 ### **예시 2: 텍스트 임베딩 `POST /embeddings`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/embeddings \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"texts":["쓸쓸하고 담담한 위로"],"purpose":"query"}'
 ```
 
@@ -924,8 +924,8 @@ curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
 ### **예시 3: 챗봇 도서 추천 `POST /recommendations/chat`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"퇴근길에 읽을 짧은 소설","anchor_book":null,"exclude":[]},"message":"유머 있으면 좋겠어","recent_turns":[],"exclude_book_ids":[],"image_ref":null}'
 ```
 
@@ -948,9 +948,9 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
 ### **예시 4: 표지 사진 인식 (V2) — `POST /recommendations/chat` 이미지 턴**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"<https://s3>.…/up_20260903_abc?X-Amz-Signature=…"}'
+curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"https://s3.…/up_20260903_abc?X-Amz-Signature=…"}'
 ```
 
 응답 — 한 권으로 특정한 경우:
@@ -992,8 +992,8 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
 ### **예시 5: 개인화 추천 피드 `POST /recommendations/feed`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/recommendations/feed \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"surface":"home","sort":"match","size":15}'
 ```
 
@@ -1011,8 +1011,8 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
 첫 탭 — 저장된 게 없어 LLM으로 만들고 `reason_ref` 키로 저장한다(`cached: false`):
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/books/1088/match-reason \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"context":"chat","reason_ref":"mr_chat_1088_123_9f2a","rank":1,"match_score":87,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"이별 후 위로가 되는 잔잔한 소설","anchor_book":null,"exclude":[]}}'
 ```
 
@@ -1037,8 +1037,8 @@ curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
 `context: feed` — LLM 없이 프로필로 재구성(`match_score`·`reason_ref` 미전송):
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/books/3310/match-reason \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"context":"feed","rank":2}'
 ```
 
@@ -1053,8 +1053,8 @@ curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
 ### **예시 7: 취향 기억 추출 (V2) `POST /preferences/extractions`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/preferences/extractions \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"conversation":[{"role":"user","text":"비 오는 날 읽을 책 추천해줘"},{"role":"assistant","text":"잔잔한 소설 위주로 골라봤어요."},{"role":"user","text":"이별 후에 위로가 될 만한 걸로"}],"conversation_id":"cv_20260903_a1","existing_preferences":[{"type":"mood","value":"잔잔한 에세이를 선호함"}]}'
 ```
 
@@ -1071,8 +1071,8 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
 온보딩 완료 — 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다.
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/preferences/profile \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"idempotency_key":"prof_20260904_a1b2","onboarding":{"reading_times":["밤"],"criteria":["베스트셀러"],"categories":["에세이","한국소설"],"tags":["힐링","성장"],"liked_book_ids":[1088,3310]},"memories":[{"type":"author","value":"김영하의 문장을 좋아함","vector":[0.02,-0.01,"…"],"dim":1024}]}'
 ```
 
@@ -1084,8 +1084,8 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
 ### **예시 9: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
 
 ```python
-curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST https://ai.internal.bookjeok.com/agent/act \
+  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"conversation_id":"cv_20260904_x1","message":"이거 장바구니에 담아줘","context_cards":[{"book_id":1088,"rank":1,"price":13500,"match_score":92,"in_stock":true},{"book_id":4021,"rank":2,"price":14000,"match_score":87,"in_stock":true}],"focused_book_id":1088,"user_context":{"logged_in":true,"has_default_address":true},"allow_tools":null,"idempotency_key":"idem_a1b2c3"}'
 ```
 
@@ -1102,7 +1102,7 @@ curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
 ### **예시 10: 서버 상태 점검 `GET /health`**
 
 ```python
-curl <https://ai.internal.bookjeok.com/health>
+curl https://ai.internal.bookjeok.com/health
 ```
 
 ```python
