@@ -45,18 +45,18 @@
 
 > 이 문서에서만 쓰는 말과, 뜻을 좁혀 쓴 말만 모았다.
 
-| 용어 | 뜻 |
-| --- | --- |
-| 턴(turn) | 사용자 메시지 한 번과 그에 대한 응답 한 번. 텍스트 턴 = 글, 이미지 턴 = 사진 |
-| spec(추천 조건) | 챗봇이 지금까지 파악한 추천 조건. 6개 키를 가진 객체다. 서버가 대화를 저장하지 않으므로 클라이언트가 매번 함께 보내고 돌려받는다 |
-| 공통 응답 형식(envelope) | 모든 응답을 같은 모양으로 감싼다. { message, data } |
-| 커서(cursor) | 목록에서 “여기까지 봤다”를 가리키는 표식. 서버가 만들어 주며 클라이언트는 내용을 해석하지 않고 그대로 되돌려 보낸다 |
-| 멱등 키(idempotency key) | 같은 요청이 재시도로 두 번 와도 한 번만 실행되게 하는 키 |
-| 축소 응답(degraded) | 일부 기능이 죽었을 때 에러를 내지 않고 기능을 줄여서라도 정상(200)으로 응답하는 것. X-Degraded 헤더로 알린다 |
-| 업스트림(upstream) | AI 서버가 호출하는 외부 모델 서비스(LLM, 임베딩) |
-| centroid(취향 벡터) | 사용자 취향을 대표하는 벡터. 좋아한 책, 태그, 기억 벡터의 가중평균이다 |
-| Pre-signed URL | 만료 시간이 있는 임시 접근 URL. 이미지 업로드에 쓴다 |
-| tool | AI가 백엔드에 요청하는 기능 단위(장바구니 담기 등). V2 쇼핑 에이전트 전용 |
+|용어|뜻|
+|---|---|
+|턴(turn)|사용자 메시지 한 번과 그에 대한 응답 한 번. 텍스트 턴 = 글, 이미지 턴 = 사진|
+|spec(추천 조건)|챗봇이 지금까지 파악한 추천 조건. 6개 키를 가진 객체다. 서버가 대화를 저장하지 않으므로 클라이언트가 매번 함께 보내고 돌려받는다|
+|공통 응답 형식(envelope)|모든 응답을 같은 모양으로 감싼다. { message, data }|
+|커서(cursor)|목록에서 “여기까지 봤다”를 가리키는 표식. 서버가 만들어 주며 클라이언트는 내용을 해석하지 않고 그대로 되돌려 보낸다|
+|멱등 키(idempotency key)|같은 요청이 재시도로 두 번 와도 한 번만 실행되게 하는 키|
+|축소 응답(degraded)|일부 기능이 죽었을 때 에러를 내지 않고 기능을 줄여서라도 정상(200)으로 응답하는 것. X-Degraded 헤더로 알린다|
+|업스트림(upstream)|AI 서버가 호출하는 외부 모델 서비스(LLM, 임베딩)|
+|centroid(취향 벡터)|사용자 취향을 대표하는 벡터. 좋아한 책, 태그, 기억 벡터의 가중평균이다|
+|Pre-signed URL|만료 시간이 있는 임시 접근 URL. 이미지 업로드에 쓴다|
+|tool|AI가 백엔드에 요청하는 기능 단위(장바구니 담기 등). V2 쇼핑 에이전트 전용|
 
 ---
 
@@ -88,14 +88,14 @@
 |필드|타입|필수|설명|
 |---|---|---|---|
 |query|string|Y|검색어. 1–200자|
-|filters|object| N |조회 조건. 이 값만 적용하고 검색어에서 조건을 추출하지 않는다|
-|filters.category|string| N |카테고리명|
-|filters.price_min, .price_max|int| N |판매가 구간(원)|
-|filters.pub_year_from, .pub_year_to|int| N |출간연도 구간|
-|filters.in_stock_only|bool| N |품절 도서 제외|
-|sort|enum| N |relevance(기본, 관련도), newest, price_asc, price_desc, popular(24시간 판매, 조회 집계)|
-|cursor|string?| N |페이지 커서. 직전 응답의 next_cursor를 그대로 싣는다. 첫 턴은 생략. 30분 지나면 만료|
-|size|int| N |한 페이지 개수. 기본 15, 최대 50|
+|filters|object|N|조회 조건. 이 값만 적용하고 검색어에서 조건을 추출하지 않는다|
+|filters.category|string|N|카테고리명|
+|filters.price_min, .price_max|int|N|판매가 구간(원)|
+|filters.pub_year_from, .pub_year_to|int|N|출간연도 구간|
+|filters.in_stock_only|bool|N|품절 도서 제외|
+|sort|enum|N|relevance(기본, 관련도), newest, price_asc, price_desc, popular(24시간 판매, 조회 집계)|
+|cursor|string?|N|페이지 커서. 직전 응답의 next_cursor를 그대로 싣는다. 첫 턴은 생략. 30분 지나면 만료|
+|size|int|N|한 페이지 개수. 기본 15, 최대 50|
 
 #### **출력 (200)**
 
@@ -166,7 +166,7 @@
 
 > 텍스트를 벡터로 변환한다. 내부 전용이며 검색어와 도서 정보 모두 이 API를 쓴다. 한 번에 최대 256건이므로 대량 적재는 나눠서 호출한다.
 > 
-> 벡터 길이는 응답의 `dim`으로 알려준다. 호출자는 이 값이 자신이 쓰는 벡터 인덱스의 차원과 같은지 확인한 뒤 저장해야 한다. 어떤 모델을 쓰는지는 서버가 정하며 계약에 포함하지 않는다.
+> 벡터 길이는 응답의 `dim`으로 알려준다. 호출자는 이 값이 자신이 쓰는 벡터 인덱스의 차원과 같은지 확인한 뒤 저장해야 한다.
 
 #### **입력**
 
@@ -177,7 +177,7 @@
 |필드|타입|필수|설명|
 |---|---|---|---|
 |texts|string[]|Y|임베딩할 텍스트. 1–256개, 각 8,192토큰 이하|
-|purpose|enum| N |query(검색어), document(도서 소개). 기본 document. 용도에 따라 벡터를 다르게 만들기 때문에 구분|
+|purpose|enum|N|query(검색어), document(도서 소개). 기본 document. 용도에 따라 벡터를 다르게 만들기 때문에 구분|
 
 #### **출력 (200)**
 
@@ -186,7 +186,8 @@
   "message": "embed_success",
   "data": {
     "vectors": [[0.0123, -0.0456, "…"]],
-    "dim": 1024
+    "dim": 1024,
+    "model": "bge-m3-2026q3"
   }
 }
 ```
@@ -195,8 +196,7 @@
 |---|---|---|
 |vectors|float[][]|입력과 같은 순서의 벡터|
 |dim|int|벡터 길이. 호출자가 쓰는 인덱스 차원과 다르면 저장하지 않는다|
-| model   | string    | 어떤 모델로 만들었는지 기록용. 이 값으로 모델을 고르지는 않는다 (bge-m3-2026q3) |
-
+|model|string|어떤 모델로 만들었는지 기록용. 이 값으로 모델을 고르지는 않는다 (bge-m3-2026q3)|
 
 #### **에러**
 
@@ -238,10 +238,10 @@
 |user_id|int|Y|사용자 ID|
 |consented|bool|Y|취향 수집 동의 여부. false면 (V2) 대화에서 취향을 뽑지 않음. V1에서는 동작에 영향 없음|
 |spec|object|Y|spec(추천 조건 객체, 6개 키). 서버가 대화를 저장하지 않으므로 클라이언트가 직전 응답의 spec을 그대로 돌려보내야 대화가 이어짐(V2는 BE가 보관). 첫 턴은 초기 spec|
-|message|string| N |이번 턴의 사용자 메시지. 1–200자. 텍스트 턴에는 필수, 이미지 턴(image_ref 있음)에는 보내지 않음|
-|recent_turns|object[]| N |최근 대화(role, text). 서버가 대화를 기억하지 않아 매 턴 같이 보냄. 최대 20턴(초과분은 최근 20턴만 사용), text 각 200자 이하|
-|exclude_book_ids|int[]| N |이 대화에서 이미 보여준 도서 ID. 같은 책이 또 나오지 않게 검색에서 제외(사용자가 뺀 spec.exclude와 합쳐서)|
-|image_ref|string?| N |(V2) 표지 사진의 Pre-signed URL(BE가 업로드 후 발급). 1장, JPG, PNG, 10MB 이하. 있으면 이미지 턴이 됨|
+|message|string|N|이번 턴의 사용자 메시지. 1–200자. 텍스트 턴에는 필수, 이미지 턴(image_ref 있음)에는 보내지 않음|
+|recent_turns|object[]|N|최근 대화(role, text). 서버가 대화를 기억하지 않아 매 턴 같이 보냄. 최대 20턴(초과분은 최근 20턴만 사용), text 각 200자 이하|
+|exclude_book_ids|int[]|N|이 대화에서 이미 보여준 도서 ID. 같은 책이 또 나오지 않게 검색에서 제외(사용자가 뺀 spec.exclude와 합쳐서)|
+|image_ref|string?|N|(V2) 표지 사진의 Pre-signed URL(BE가 업로드 후 발급). 1장, JPG, PNG, 10MB 이하. 있으면 이미지 턴이 됨|
 
 **`spec` 스키마**. 서버가 이 형식을 검증한다.
 
@@ -459,13 +459,13 @@
 |---|---|---|---|
 |user_id|int|Y|사용자 ID. 비로그인은 호출 안 함|
 |surface|enum|Y|요청 맥락. home은 정렬, 필터를 받지 않고 recommend_more는 받는다|
-|sort|enum| N |정렬 기준. match(기본), newest, price_asc. surface가 recommend_more일 때만 유효|
-|filters|object| N |조회 조건. 아래 세 종류만 허용하며 그 외 키는 400|
-|filters.category|string| N |카테고리명|
-|filters.pub_year_from, .pub_year_to|int| N |출간연도 구간|
-|filters.match_score_min|int| N |매칭 점수 하한 0–100. 이 값 미만은 목록에서 제외한다|
-|size|int| N |한 페이지 개수. 기본 15, 최대 50|
-|cursor|string?| N |페이지 커서. 직전 응답의 next_cursor 그대로. 첫 턴은 생략. 30분 만료|
+|sort|enum|N|정렬 기준. match(기본), newest, price_asc. surface가 recommend_more일 때만 유효|
+|filters|object|N|조회 조건. 아래 세 종류만 허용하며 그 외 키는 400|
+|filters.category|string|N|카테고리명|
+|filters.pub_year_from, .pub_year_to|int|N|출간연도 구간|
+|filters.match_score_min|int|N|매칭 점수 하한 0–100. 이 값 미만은 목록에서 제외한다|
+|size|int|N|한 페이지 개수. 기본 15, 최대 50|
+|cursor|string?|N|페이지 커서. 직전 응답의 next_cursor 그대로. 첫 턴은 생략. 30분 만료|
 
 #### **출력 (200)**
 
@@ -502,13 +502,13 @@
 |items[].title, .author|string|제목, 저자|
 |items[].price, .in_stock|int, bool|판매가(원), 재고 여부|
 |items[].cover_url|string|표지 이미지 URL|
-|items[].match_score|int|매칭 점수 0–100. 도서 벡터와 취향 벡터의 코사인 유사도다. 정렬과 필터에 쓴다. cold_start가 true면 0|
+|items[].match_score|int|규칙 점수와 취향 유사도의 가중합, 0–100. 정렬과 필터에 쓴다. cold_start가 true면 0|
 |items[].reason_short|string|카드용 한 문장. 규칙 기반 생성, LLM 안 씀|
 |items[].match_basis|object[]|근거 항목 {label, detail}. 규칙 기반 생성. 상세 이유 API는 이 값을 받지 않고 자체 재구성한다|
 |next_cursor|string?|다음 페이지 커서. 마지막이면 null|
 |cold_start|bool|true면 취향 정보가 없어 개인화를 끄고 인기, 신간으로 채운 목록|
 
-- 이 API의 항목에는 reason_ref가 없다. 상세 이유는 context를 feed로 지정해 요청한다.
+- 이 API의 항목에는 reason_ref가 없다. 상세 이유는 context를 feed로 지정해 요청한다. V1에서는 쓰지 않는 예약 경로다.
 - `filters` 없이 후보가 0건인 경우는 없다. `filters`로 0건이면 `items: []`, `next_cursor: null`로 200을 돌려준다. 에러가 아니며 필터를 임의로 풀지 않는다.
 
 #### **응답 코드**
@@ -531,7 +531,7 @@
 > 어떤 추천에서 비롯된 요청인지에 따라 생성 방식이 다르고 context로 구분한다.
 > 
 > - context가 chat이면 대화형 추천이 만든 카드가 근거다. 카드의 한 줄 이유를 LLM으로 2~4문장으로 확장한다. 캐시에 없을 때만 LLM을 호출한다. 매칭 점수를 함께 반환한다.
-> - context가 feed면 개인화 추천 목록이 근거다. LLM 없이 취향 프로필과 도서 정보를 피드와 같은 규칙으로 재구성한다. 매칭 점수는 반환하지 않는다.
+> - context가 feed면 개인화 추천 목록이 근거다. LLM 없이 취향 프로필과 도서 정보를 피드와 같은 규칙으로 재구성한다. 매칭 점수는 반환하지 않는다. V1에서는 쓰지 않는 예약 경로다.
 > 
 > 추천을 거치지 않은 조회에는 근거가 없으므로 호출하지 않는다.
 > 
@@ -562,10 +562,10 @@
 |bookId (경로)|int|Y|대상 도서 ID|
 |user_id|int|Y|사용자 ID. 이유 캐시를 사용자별로 나누는 기준|
 |context|enum|Y|근거가 된 추천의 출처. chat은 대화형 추천, feed는 개인화 추천 목록. 이 값에 따라 아래 필드의 필요 여부와 생성 방식이 달라진다|
-|reason_ref|string| N |챗봇 카드에서 받은 키. 이 키로 캐시된 이유가 있으면 그대로 반환(cached: true), 없으면 카드의 한 줄 이유, 근거와 spec으로 새로 만들어 저장. feed는 (user_id, book_id, profile_version)이 키|
-|rank|int| N |추천 순위. 응답에 그대로 반환한다. feed는 근사값이다|
-|match_score|int| N |매칭 점수 0–100. 응답에 그대로 반환한다. context가 chat이면 필요하고, feed면 보내지 않으며 응답도 null|
-|spec|object| N |그 카드를 만든 턴의 spec. 저장된 게 없을 때 새로 만드는 재료. 반드시 그 카드가 나온 턴의 값이어야 함. 최신 조건을 쓰면 옛 카드에 엉뚱한 이유가 붙음|
+|reason_ref|string|N|챗봇 카드에서 받은 키. 이 키로 캐시된 이유가 있으면 그대로 반환(cached: true), 없으면 카드의 한 줄 이유, 근거와 spec으로 새로 만들어 저장. feed는 (user_id, book_id, profile_version)이 키|
+|rank|int|N|추천 순위. 응답에 그대로 반환한다. feed는 근사값이다|
+|match_score|int|N|매칭 점수 0–100. 응답에 그대로 반환한다. context가 chat이면 필요하고, feed면 보내지 않으며 응답도 null|
+|spec|object|N|그 카드를 만든 턴의 spec. 저장된 게 없을 때 새로 만드는 재료. 반드시 그 카드가 나온 턴의 값이어야 함. 최신 조건을 쓰면 옛 카드에 엉뚱한 이유가 붙음|
 
 #### **출력 (200)**
 
@@ -642,7 +642,7 @@
 |consented|bool|Y|취향 수집 동의 여부. false면 뽑지 않고 nothing_found: true|
 |conversation|object[]|Y|대화 세션 한 개의 전체 턴(role, text). 최대 40턴(초과분은 최근 40턴만 사용), text 각 4,000자 이하|
 |conversation_id|string|Y|세션 ID. 뽑은 취향의 출처로 기록하고, 세션을 다시 처리하면 이 ID로 이전 결과를 교체|
-|existing_preferences|object[]| N |이미 저장된 취향 전체({type, value}). 같은 취향을 또 뽑지 않기 위해 보냄|
+|existing_preferences|object[]|N|이미 저장된 취향 전체({type, value}). 같은 취향을 또 뽑지 않기 위해 보냄|
 
 #### **출력 (200)**
 
@@ -735,12 +735,12 @@
 |user_id|int|Y|사용자 ID|
 |idempotency_key|string|Y|이 요청의 고유 키. 같은 키, 같은 본문이면 다시 계산하지 않고 저장 결과를 200으로 반환. 응답이 유실돼 재시도해도 프로필이 두 번 바뀌지 않게|
 |onboarding|object|Y|온보딩 응답 전체. 매번 처음부터 다시 만들기 때문에 기억만 바뀌어도 온보딩 응답을 다시 보냄. 건너뛴 사용자는 {}|
-|onboarding.reading_times|string[]| N |읽는 시간대. 최대 5개|
-|onboarding.criteria|string[]| N |책 고르는 기준. 최대 3개(보기: 좋아하는 출판사 / 베스트셀러 / 리뷰, 별점)|
-|onboarding.categories|string[]| N |관심 대분류. 최대 3개. 검색, 피드 필터의 카테고리와 같은 값|
-|onboarding.tags|string[]| N |세부 태그. 최대 9개|
-|onboarding.liked_book_ids|int[]| N |마음에 드는 책 ID. 0권 가능, 상한 없음. 서버는 앞 50권만 씀|
-|memories|object[]| N |저장된 취향 기억 전체 {type, value, vector, dim}. 매번 전체를 보내 처음부터 다시 계산. 작가 취향은 이 경로로만 들어옴(type: author). 최대 500건(넘으면 최근 500건만)|
+|onboarding.reading_times|string[]|N|읽는 시간대. 최대 5개|
+|onboarding.criteria|string[]|N|책 고르는 기준. 최대 3개(보기: 좋아하는 출판사 / 베스트셀러 / 리뷰, 별점)|
+|onboarding.categories|string[]|N|관심 대분류. 최대 3개. 검색, 피드 필터의 카테고리와 같은 값|
+|onboarding.tags|string[]|N|세부 태그. 최대 9개|
+|onboarding.liked_book_ids|int[]|N|마음에 드는 책 ID. 0권 가능, 상한 없음. 서버는 앞 50권만 씀|
+|memories|object[]|N|저장된 취향 기억 전체 {type, value, vector, dim}. 매번 전체를 보내 처음부터 다시 계산. 작가 취향은 이 경로로만 들어옴(type: author). 최대 500건(넘으면 최근 500건만)|
 
 - memories[].dim이 서버가 쓰는 벡터 인덱스 차원과 다르면 400 invalid_request로 거절한다.
 
@@ -834,13 +834,13 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 |필드|타입|필수|설명|
 |---|---|---|---|
 |user_id|int|Y|사용자 ID. BE 기능을 누구 이름으로 실행할지|
-|conversation_id|string| N |대화 ID. 로그, 중복 대조용. AI는 저장 안 함|
+|conversation_id|string|N|대화 ID. 로그, 중복 대조용. AI는 저장 안 함|
 |message|string|Y|이번 턴의 사용자 메시지(1–200자)|
-|context_cards|object[]| N |직전 턴에 보여준 추천 카드. “1번, 이거” 같은 지시 표현를 풀고 후보를 고르는 재료. 항목: book_id, rank, price, match_score, in_stock. 최대 10개, 초과는 400|
-|focused_book_id|int?| N |사용자가 지목한 도서 ID. 지시 표현 해석에 쓴다|
+|context_cards|object[]|N|직전 턴에 보여준 추천 카드. “1번, 이거” 같은 지시 표현를 풀고 후보를 고르는 재료. 항목: book_id, rank, price, match_score, in_stock. 최대 10개, 초과는 400|
+|focused_book_id|int?|N|사용자가 지목한 도서 ID. 지시 표현 해석에 쓴다|
 |user_context.logged_in|bool|Y|로그인 여부. false면 쓰기 tool을 실행하지 않는다|
 |user_context.has_default_address|bool|Y|기본 배송지 여부. 없으면 주문 요약에서 주소 입력으로 안내|
-|allow_tools|string[]?| N |이번 턴에 허용할 tool 이름. null이면 전부 허용. 위 tool 표에 없는 이름은 400|
+|allow_tools|string[]?|N|이번 턴에 허용할 tool 이름. null이면 전부 허용. 위 tool 표에 없는 이름은 400|
 |idempotency_key|string|Y|멱등 키(idempotency key). 재시도로 같은 요청이 두 번 와도 장바구니에 두 번 담기지 않게. 읽기만 하는 턴에서는 무시|
 
 #### **출력 (200)**
@@ -1042,9 +1042,11 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 1. **“이거, 1번”이 어느 책인지 찾기**. `"N번"` → `context_cards[N-1]`, `"이거, 그 책"` → `focused_book_id`. `confidence < 0.6` → 되묻는 답변, tool 미실행
 2. **요청 분류**. 담기 / 수량 변경 / 장바구니 조회 / 주문 요약 / 재고 / 골라 담기 / 비교
 3. **tool 루프**. 상한 3스텝, 독립 호출은 병렬. 쓰기 tool엔 파생 멱등 키(`{idempotency_key}:{tool_call_index}`) 전달
- - 골라 담기 → `recommendations.candidates`(내부) → `inventory.check`/`book.detail`로 가격, 재고 재검증 → 예산, 재고 필터 후 `match_score` 합이 최대인 조합 → `[담기]` 확인 버튼. `selection.chosen[].price`, `total_price`는 재검증된 값이다(`context_cards[].price`는 직전 턴 스냅샷이라 쓰지 않는다)
-4. **grounding**. 위 “grounding 규칙” 적용
-5. `reply` + `buttons` + `resolved_reference`(+ `selection`) 조립
+
+- 골라 담기 → `recommendations.candidates`(내부) → `inventory.check`/`book.detail`로 가격, 재고 재검증 → 예산, 재고 필터 후 `match_score` 합이 최대인 조합 → `[담기]` 확인 버튼. `selection.chosen[].price`, `total_price`는 재검증된 값이다(`context_cards[].price`는 직전 턴 스냅샷이라 쓰지 않는다)
+
+1. **grounding**. 위 “grounding 규칙” 적용
+2. `reply` + `buttons` + `resolved_reference`(+ `selection`) 조립
 
 ---
 
@@ -1084,7 +1086,7 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 |상태|message|언제|
 |---|---|---|
-|503|(envelope 없이) 본문 {"status":"down"}|일부 장애를 넘어 서버 전체가 응답 불능일 때|
+|503|(envelope 없이) 본문 {“status”:“down”}|일부 장애를 넘어 서버 전체가 응답 불능일 때|
 
 인증 예외 엔드포인트라 401은 발생하지 않으며, 요청 본문이 없어 400도 해당 없다.
 
@@ -1154,8 +1156,8 @@ flowchart TB
 ### **예시 1: AI 검색 `POST /search`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/search \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/search> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -H "X-Request-Id: req_20260907_0001" \
   -d '{"query":"쓸쓸하고 담담한 위로","filters":{"category":"에세이"},"sort":"relevance","size":15}'
 ```
@@ -1166,13 +1168,13 @@ curl -X POST https://ai.internal.bookjeok.com/search \
   "data": {
     "results": [
       {
-        "book_id": 1088,
+        "book_id": 2091,
         "title": "슬픔을 아는 사람",
         "author": "유진목",
         "publisher": "문학동네",
         "price": 14400,
         "in_stock": true,
-        "cover_url": "https://…/1088.jpg"
+        "cover_url": "https://…/2091.jpg"
       }
     ],
     "next_cursor": "eyJ…(서명됨)",
@@ -1184,8 +1186,8 @@ curl -X POST https://ai.internal.bookjeok.com/search \
 ### **예시 2: 텍스트 임베딩 `POST /embeddings`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/embeddings \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"texts":["쓸쓸하고 담담한 위로"],"purpose":"query"}'
 ```
 
@@ -1194,7 +1196,8 @@ curl -X POST https://ai.internal.bookjeok.com/embeddings \
   "message": "embed_success",
   "data": {
     "vectors": [[0.0123, -0.0456, "…"]],
-    "dim": 1024
+    "dim": 1024,
+    "model": "bge-m3-2026q3"
   }
 }
 ```
@@ -1202,8 +1205,8 @@ curl -X POST https://ai.internal.bookjeok.com/embeddings \
 ### **예시 3: 챗봇 도서 추천 `POST /recommendations/chat`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"퇴근길에 읽을 짧은 소설","anchor_book":null,"exclude":[]},"message":"유머 있으면 좋겠어","recent_turns":[],"exclude_book_ids":[],"image_ref":null}'
 ```
 
@@ -1247,9 +1250,9 @@ curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
 ### **예시 4: 표지 사진 인식 (V2). `POST /recommendations/chat` 이미지 턴**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"https://s3.…/up_20260903_abc?X-Amz-Signature=…"}'
+curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"<https://s3>.…/up_20260903_abc?X-Amz-Signature=…"}'
 ```
 
 응답. 한 권으로 특정한 경우:
@@ -1344,8 +1347,8 @@ curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
 ### **예시 5: 개인화 추천 피드 `POST /recommendations/feed`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/recommendations/feed \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"surface":"home","sort":"match","size":15}'
 ```
 
@@ -1377,8 +1380,8 @@ curl -X POST https://ai.internal.bookjeok.com/recommendations/feed \
 캐시에 없어 새로 생성하고 reason_ref 키로 저장한다(cached: false):
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/books/1088/match-reason \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"context":"chat","reason_ref":"mr_chat_1088_123_9f2a","rank":1,"match_score":87,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"이별 후 위로가 되는 잔잔한 소설","anchor_book":null,"exclude":[]}}'
 ```
 
@@ -1423,8 +1426,8 @@ curl -X POST https://ai.internal.bookjeok.com/books/1088/match-reason \
 `context: feed`. LLM 없이 프로필로 재구성(`match_score`, `reason_ref` 미전송):
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/books/3310/match-reason \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"context":"feed","rank":2}'
 ```
 
@@ -1449,8 +1452,8 @@ curl -X POST https://ai.internal.bookjeok.com/books/3310/match-reason \
 ### **예시 7: 취향 기억 추출 (V2) `POST /preferences/extractions`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/preferences/extractions \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"conversation":[{"role":"user","text":"비 오는 날 읽을 책 추천해줘"},{"role":"assistant","text":"잔잔한 소설 위주로 골라봤어요."},{"role":"user","text":"이별 후에 위로가 될 만한 걸로"}],"conversation_id":"cv_20260903_a1","existing_preferences":[{"type":"mood","value":"잔잔한 에세이를 선호함"}]}'
 ```
 
@@ -1478,8 +1481,8 @@ curl -X POST https://ai.internal.bookjeok.com/preferences/extractions \
 온보딩 완료. 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다.
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/preferences/profile \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"idempotency_key":"prof_20260904_a1b2","onboarding":{"reading_times":["밤"],"criteria":["베스트셀러"],"categories":["에세이","한국소설"],"tags":["힐링","성장"],"liked_book_ids":[1088,3310]},"memories":[{"type":"author","value":"김영하의 문장을 좋아함","vector":[0.02,-0.01,"…"],"dim":1024}]}'
 ```
 
@@ -1493,8 +1496,8 @@ curl -X POST https://ai.internal.bookjeok.com/preferences/profile \
 ### **예시 9: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
 
 ```bash
-curl -X POST https://ai.internal.bookjeok.com/agent/act \
-  -H "Authorization: Bearer $SERVICE_TOKEN" -H "Content-Type: application/json" \
+curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"conversation_id":"cv_20260904_x1","message":"이거 장바구니에 담아줘","context_cards":[{"book_id":1088,"rank":1,"price":13500,"match_score":92,"in_stock":true},{"book_id":4021,"rank":2,"price":14000,"match_score":87,"in_stock":true}],"focused_book_id":1088,"user_context":{"logged_in":true,"has_default_address":true},"allow_tools":null,"idempotency_key":"idem_a1b2c3"}'
 ```
 
@@ -1527,7 +1530,7 @@ curl -X POST https://ai.internal.bookjeok.com/agent/act \
 ### **예시 10: 서버 상태 점검 `GET /health`**
 
 ```bash
-curl https://ai.internal.bookjeok.com/health
+curl <https://ai.internal.bookjeok.com/health>
 ```
 
 ```json
@@ -1550,7 +1553,7 @@ curl https://ai.internal.bookjeok.com/health
 
 |규약|내용|
 |---|---|
-|응답 envelope|모든 응답은 { "message": <상태 문자열>, "data": <내용 또는 null> }. /health만 예외|
+|응답 envelope|모든 응답은 { “message”: <상태 문자열>, “data”: <내용 또는 null> }. /health만 예외|
 |필드 완결성|문서에 적힌 응답 필드는 항상 존재. 빈 값은 null, [], {}. 조건부 필드도 해당 없을 땐 null. 빈 결과(0건, 카드 없음, 인식 실패, 추출 없음)는 오류가 아니라 200|
 |오류 본문|성공과 같은 envelope에 data: null. 사유는 message의 문자열|
 |인증|BE→AI는 서비스 토큰(Authorization: Bearer). 없거나 틀리면 401. /health는 예외이며 내부망에서만 접근|
@@ -1605,7 +1608,7 @@ curl https://ai.internal.bookjeok.com/health
 
 |이벤트|data|언제|
 |---|---|---|
-|delta|{"text": "…"}|reply의 글자 조각. 0회 이상|
+|delta|{“text”: “…”}|reply의 글자 조각. 0회 이상|
 |done|{message, data} envelope 전체. cards, spec, buttons, degraded 포함|정상 종료. 반드시 1회|
 |error|오류 envelope 그대로 ({message, data: null})|실패 종료|
 
