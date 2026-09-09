@@ -98,7 +98,8 @@
 
 ## **2. 입력/출력 형식 명세**
 
-### **① AI 검색: `POST /search`**
+<details>
+<summary><b>① AI 검색: <code>POST /search</code></b></summary>
 
 > 키워드 검색과 벡터 검색을 각각 수행한 뒤 두 순위를 RRF로 합쳐 최종 순위를 만든다. LLM을 호출하지 않는다. 요청에 담긴 필터와 정렬만 적용하며, 검색어에서 조건을 추출하지 않는다.
 
@@ -197,9 +198,12 @@
 - `popular`(인기순)은 `v_book_popularity`의 최근 판매 수와 리뷰 평점·건수로 산출한다. 챗봇의 후보 채점, 피드의 인기 항, cold_start 목록도 같은 테이블을 읽는다.
 - 검색은 개인화하지 않으므로 사용자 이력(구매, 도서관, 리뷰)을 읽지 않는다. 누가 검색하든 같은 순위다. 인기는 사용자와 무관한 도서 단위 값이라 이 원칙을 깨지 않는다.
 
+</details>
+
 ---
 
-### **② 텍스트 임베딩: `POST /embeddings`**
+<details>
+<summary><b>② 텍스트 임베딩: <code>POST /embeddings</code></b></summary>
 
 > 텍스트를 벡터로 변환한다. 내부 전용이며 검색어와 도서 정보 모두 이 API를 쓴다. 한 번에 최대 256건이므로 대량 적재는 나눠서 호출한다.
 > 
@@ -259,9 +263,12 @@
 |500|internal_server_error|서버 내부 오류|
 |503|upstream_unavailable|외부 임베딩 업스트림 장애, 한도. Retry-After 뒤 재시도|
 
+</details>
+
 ---
 
-### **③ 대화형 도서 추천: `POST /recommendations/chat`**
+<details>
+<summary><b>③ 대화형 도서 추천: <code>POST /recommendations/chat</code></b></summary>
 
 > 사용자 메시지로 추천 조건(spec)을 갱신하고 그 조건으로 도서를 조회한다. 갱신된 조건, 추천 카드 최대 3장, 답변 문장을 함께 반환한다.
 > 
@@ -490,9 +497,12 @@ LLM 장애면 1과 3을 건너뛰고 요청의 spec으로 2만 돌려 점수 상
 |413|payload_too_large|(V2) 이미지 10MB 초과. 재촬영, 압축 안내|
 |422|image_unreadable|(V2) 이미지가 깨졌거나 JPG, PNG 외 형식|
 
+</details>
+
 ---
 
-### **④ 개인화 추천 목록: `POST /recommendations/feed`**
+<details>
+<summary><b>④ 개인화 추천 목록: <code>POST /recommendations/feed</code></b></summary>
 
 > 취향 프로필로 개인화 추천 목록을 만든다. 검색어를 받지 않는다. 점수는 규칙 기반 점수(작가, 카테고리, 태그, 이력, 인기)와 취향 벡터 유사도의 가중합이며 LLM을 호출하지 않는다.
 > 
@@ -585,9 +595,12 @@ LLM 장애면 1과 3을 건너뛰고 요청의 spec으로 2만 돌려 점수 상
 |500|internal_server_error|서버 내부 오류. 프로필이 없는 건 오류가 아니라 200 + cold_start: true|
 |200|feed_success, X-Degraded: rule-only|벡터 조회 불가. 취향 유사도를 빼고 규칙 기반 점수만으로 정렬한다. 벡터 인덱스 이상과 모델 교체 구간에만 나온다. `centroid`가 없으면 이 값이 아니라 `cold_start: true`이고, 복제 지연·행 부재도 해당하지 않는다|
 
+</details>
+
 ---
 
-### **⑤ 취향 기억 추출: `POST /preferences/extractions` (V2)**
+<details>
+<summary><b>⑤ 취향 기억 추출: <code>POST /preferences/extractions</code> (V2)</b></summary>
 
 > **야간 배치**가 그날 활동이 있었던(종료된) 대화 세션을 모아 **세션 단위로** 호출한다. 세션의 메시지 전체를 LLM에 넣어 취향 사실을 뽑고, 각 사실을 임베딩해 벡터와 함께 돌려준다. 저장은 BE가 한다(취향 테이블에 한 행씩). AI 서버는 입력도 결과도 저장하지 않으며 **AI DB에도 남기지 않는다.** 뽑은 기억이 AI로 되돌아오는 경로는 ⑥ 요청 본문 하나뿐이다.
 
@@ -661,9 +674,12 @@ LLM 장애면 1과 3을 건너뛰고 요청의 spec으로 2만 돌려 점수 상
 |503|upstream_unavailable|외부 LLM 또는 임베딩 업스트림 장애. 배치는 다음 날 밤 다시 돌리면 됨|
 |504|generation_timeout|생성 30초 초과|
 
+</details>
+
 ---
 
-### **⑥ 취향 프로필 생성: `POST /preferences/profile`**
+<details>
+<summary><b>⑥ 취향 프로필 생성: <code>POST /preferences/profile</code></b></summary>
 
 > 온보딩 응답과 취향 기억으로 취향 프로필(취향 벡터와 태그 가중치)을 만들어 저장한다. 개인화를 쓰는 모든 API가 이 프로필을 참조한다.
 > 
@@ -787,9 +803,12 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 |429|rate_limited|호출 한도 초과. Retry-After 헤더(대기 초)를 함께 보냄|
 |500|internal_server_error|서버 내부 오류|
 
+</details>
+
 ---
 
-### **⑦ 쇼핑 에이전트: `POST /agent/act` (V2)**
+<details>
+<summary><b>⑦ 쇼핑 에이전트: <code>POST /agent/act</code> (V2)</b></summary>
 
 > 대화 중에 나온 쇼핑 요청(“담아줘”, “빼줘”, “3만원 안에서 골라줘”, “재고 있어?”, “1번이랑 3번 뭐 달라”, “배송 언제?”)을 알아듣고 백엔드 기능(tool)을 대신 실행한다. **서버에 대화를 저장하지 않는다**. 대화 맥락은 요청에 담겨 온다. 주문 생성, 결제는 범위 밖이며 결제 화면으로의 이동만 안내한다.
 > 
@@ -1049,9 +1068,12 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 1. **grounding**. 위 “grounding 규칙” 적용
 2. `reply` + `buttons` + `resolved_reference`(+ `selection`) 조립
 
+</details>
+
 ---
 
-### **⑧ 서버 상태 점검: `GET /health`**
+<details>
+<summary><b>⑧ 서버 상태 점검: <code>GET /health</code></b></summary>
 
 > 배포, 모니터링용 상태 점검. 요청 본문과 인증이 없으며, 응답 envelope의 유일한 예외다. **인증이 없는 대신 네트워크 레벨에서 내부망에만 노출한다**. 커밋 해시, 구성 요소 상태가 밖으로 나가지 않도록.
 
@@ -1095,6 +1117,8 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 |503|(envelope 없이) 본문 {“status”:“down”}|일부 장애를 넘어 서버 전체가 응답 불능일 때|
 
 인증 예외 엔드포인트라 401은 발생하지 않으며, 요청 본문이 없어 400도 해당 없다.
+
+</details>
 
 ---
 
@@ -1172,7 +1196,7 @@ flowchart TB
 ### **예시 1: AI 검색 `POST /search`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/search> \
+curl -X POST https://ai.internal.bookjeok.com/search \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -H "X-Request-Id: req_20260907_0001" \
   -d '{"query":"쓸쓸하고 담담한 위로","filters":{"category":"에세이"},"sort":"relevance","size":15}'
@@ -1202,7 +1226,7 @@ curl -X POST <https://ai.internal.bookjeok.com/search> \
 ### **예시 2: 텍스트 임베딩 `POST /embeddings`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
+curl -X POST https://ai.internal.bookjeok.com/embeddings \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"texts":["쓸쓸하고 담담한 위로"],"purpose":"query"}'
 ```
@@ -1221,7 +1245,7 @@ curl -X POST <https://ai.internal.bookjeok.com/embeddings> \
 ### **예시 3: 챗봇 도서 추천 `POST /recommendations/chat`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
+curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"퇴근길에 읽을 짧은 소설","anchor_book":null,"exclude":[]},"message":"유머 있으면 좋겠어","recent_turns":[],"exclude_book_ids":[],"image_ref":null}'
 ```
@@ -1267,9 +1291,9 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
 ### **예시 4: 표지 사진 인식 (V2). `POST /recommendations/chat` 이미지 턴**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
+curl -X POST https://ai.internal.bookjeok.com/recommendations/chat \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"<https://s3>.…/up_20260903_abc?X-Amz-Signature=…"}'
+  -d '{"user_id":123,"consented":true,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":null,"anchor_book":null,"exclude":[]},"recent_turns":[],"exclude_book_ids":[],"image_ref":"https://s3.…/up_20260903_abc?X-Amz-Signature=…"}'
 ```
 
 응답. 한 권으로 특정한 경우:
@@ -1365,7 +1389,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
 ### **예시 5: 개인화 추천 피드 `POST /recommendations/feed`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
+curl -X POST https://ai.internal.bookjeok.com/recommendations/feed \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"surface":"home","sort":"match","size":15}'
 ```
@@ -1394,7 +1418,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
 ### **예시 6: 취향 기억 추출 (V2) `POST /preferences/extractions`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
+curl -X POST https://ai.internal.bookjeok.com/preferences/extractions \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"consented":true,"conversation":[{"role":"user","text":"비 오는 날 읽을 책 추천해줘"},{"role":"assistant","text":"잔잔한 소설 위주로 골라봤어요."},{"role":"user","text":"이별 후에 위로가 될 만한 걸로"}],"conversation_id":"cv_20260903_a1","existing_preferences":[{"type":"mood","value":"잔잔한 에세이를 선호함"}]}'
 ```
@@ -1423,7 +1447,7 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
 온보딩 완료. 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다. **구매, 도서관, 리뷰는 본문에 없다** — 서버가 `user_id`로 복제 테이블에서 읽는다. 가입 직후라 읽어도 비어 있다.
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
+curl -X POST https://ai.internal.bookjeok.com/preferences/profile \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"idempotency_key":"prof_20260904_a1b2","onboarding":{"reading_times":["밤"],"criteria":["베스트셀러"],"categories":["에세이","한국소설"],"tags":["힐링","성장"],"liked_book_ids":[1088,3310]},"memories":[{"type":"author","value":"김영하의 문장을 좋아함","vector":[0.02,-0.01,"…"],"dim":1024}]}'
 ```
@@ -1438,7 +1462,7 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
 한 달 뒤. 취향 기억이 늘어 다시 부른다. 본문은 여전히 온보딩과 기억뿐이고, 그 사이의 구매·리뷰는 서버가 복제 테이블에서 읽어 centroid에 넣는다.
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
+curl -X POST https://ai.internal.bookjeok.com/preferences/profile \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"idempotency_key":"prof_20261004_c3d4","onboarding":{"reading_times":["밤"],"criteria":["베스트셀러"],"categories":["에세이","한국소설"],"tags":["힐링","성장"],"liked_book_ids":[1088,3310]},"memories":[{"type":"author","value":"김영하의 문장을 좋아함","vector":[0.02,-0.01,"…"],"dim":1024},{"type":"mood","value":"이별 후 위로되는 잔잔한 소설을 찾음","vector":[0.01,-0.04,"…"],"dim":1024}]}'
 ```
@@ -1455,7 +1479,7 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
 ### **예시 8: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
 
 ```bash
-curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
+curl -X POST https://ai.internal.bookjeok.com/agent/act \
   -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
   -d '{"user_id":123,"conversation_id":"cv_20260904_x1","message":"이거 장바구니에 담아줘","context_cards":[{"book_id":1088,"rank":1,"price":13500,"match_score":92,"in_stock":true},{"book_id":4021,"rank":2,"price":14000,"match_score":87,"in_stock":true}],"focused_book_id":1088,"user_context":{"logged_in":true,"has_default_address":true},"allow_tools":null,"idempotency_key":"idem_a1b2c3"}'
 ```
@@ -1489,7 +1513,7 @@ curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
 ### **예시 9: 서버 상태 점검 `GET /health`**
 
 ```bash
-curl <https://ai.internal.bookjeok.com/health>
+curl https://ai.internal.bookjeok.com/health
 ```
 
 ```json
