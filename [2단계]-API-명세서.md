@@ -4,7 +4,7 @@
 
 ## 공통 응답
 
-Notion 원본은 모든 API 응답을 다음 세 필드를 가진 `ApiResponse`로 정의합니다.
+모든 API 응답을 다음 세 필드를 가진 `ApiResponse`로 정의합니다.
 
 ~~~text
 { result, data, error }
