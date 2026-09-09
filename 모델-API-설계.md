@@ -16,13 +16,12 @@
 |---|---|---|---|
 |①|POST /search|검색어로 도서를 조회한다. 키워드 검색과 벡터 검색 순위를 합친다. 결과가 0건이면 대화형 추천으로 전환하라는 신호를 함께 반환한다|V1|
 |②|POST /embeddings|글을 벡터로 바꾼다. 검색어와 도서 정보 모두 이 API를 쓴다(내부 전용)|V1|
-|③|POST /recommendations/chat|챗봇이 대화로 책을 추천한다. 사용자 메시지를 읽어 추천 조건을 갱신하고 카드를 최대 3장 준다. (V2) 사진을 보내면 같은 요청에서 표지를 인식한다|V1 (이미지 턴 V2)|
+|③|POST /recommendations/chat|챗봇이 대화로 책을 추천한다. 사용자 메시지를 읽어 추천 조건을 갱신하고 카드를 최대 3장 준다. 카드마다 한 줄 이유와 상세 페이지용 긴 이유를 한 번의 LLM 호출로 함께 만든다. (V2) 사진을 보내면 같은 요청에서 표지를 인식한다|V1 (이미지 턴 V2)|
 |④|POST /recommendations/feed|사용자 취향 프로필로 개인화 추천 목록을 만든다. 검색어를 받지 않는다|V1|
-|⑤|POST /books/{bookId}/match-reason|특정 도서가 그 사용자에게 추천된 근거를 문장으로 만든다. 생성 결과는 캐시한다|V1|
-|⑥|POST /preferences/extractions|밤에 한 번, 그날 끝난 대화에서 취향을 뽑아낸다(동의한 사용자만)|V2|
-|⑦|POST /preferences/profile|온보딩 응답과 취향 기억으로 취향 프로필을 생성한다. 호출할 때마다 전체를 다시 계산한다|V1|
-|⑧|POST /agent/act|사용자 메시지에서 쇼핑 의도를 해석해 백엔드 tool을 실행한다|V2|
-|⑨|GET /health|서버와 구성 요소의 가용 상태를 반환한다|공통|
+|⑤|POST /preferences/extractions|밤에 한 번, 그날 끝난 대화에서 취향을 뽑아낸다(동의한 사용자만)|V2|
+|⑥|POST /preferences/profile|온보딩 응답과 취향 기억으로 취향 프로필을 생성한다. 구매·도서관·리뷰는 아래 읽기 전용 뷰에서 직접 읽는다. 호출할 때마다 전체를 다시 계산한다|V1|
+|⑦|POST /agent/act|사용자 메시지에서 쇼핑 의도를 해석해 백엔드 tool을 실행한다|V2|
+|⑧|GET /health|서버와 구성 요소의 가용 상태를 반환한다|공통|
 
 **AI → BE**. 반대 방향은 엔드포인트가 아니라 **tool**이다 (V2 쇼핑 에이전트 전용).
 
@@ -38,6 +37,21 @@
 
 - **`recommendations.candidates`는 BE tool이 아니다.** 쇼핑 에이전트가 “예산 안에서 N권” 같은 요청에서 후보를 고를 때 쓰는 AI 서버 안의 모듈이고, 홈 피드와 같은 점수 계산을 재사용한다. `tool_calls[]`에 기록은 되지만 BE로 나가는 호출은 아니다.
 - **인증**. AI→BE tool 호출은 방향 전용 서비스 토큰으로 인증하고, 누구 장바구니인지는 BE가 `user_id`로 tool마다 다시 확인한다. “본인만”, “본인 주문만”은 그 확인을 뜻한다.
+
+**AI가 읽는 커머스 데이터**. 엔드포인트가 아니라 **읽기 전용 뷰**다. AI 서버는 이미 도서 카탈로그(제목, 가격, 재고, 카테고리, 소개)를 이 방식으로 읽어 검색과 피드 응답을 채운다. 구매, 나의 도서관, 리뷰, 인기도 같은 자리에서 읽는다. **새 API를 만들지 않는 이유**는 이미 있는 경로로 되기 때문이고, 요청 본문으로 받지 않는 이유는 그 값이 매 요청 수백 건씩 오갈 만큼 크고 어차피 BE가 원본을 갖고 있기 때문이다.
+
+|읽기 전용 뷰|담긴 것|쓰는 곳|
+|---|---|---|
+|v_books (기존)|book_id, title, author, publisher, price, in_stock, cover_url, category, pub_year, description|①③④의 응답 항목, 벡터 적재|
+|v_user_purchases|user_id, book_id, purchased_at|⑥ 취향 벡터, ③④ 채점과 중복 제외|
+|v_user_library|user_id, book_id, added_at|같음|
+|v_user_reviews|user_id, book_id, rating(1–5), created_at|같음|
+|v_book_popularity|book_id, sales_24h, views_24h, rating_avg, rating_count, rank, as_of|① 인기순, ③ 후보 채점, ④ 인기 항과 cold_start 목록|
+
+- **AI는 이 뷰를 읽기만 한다.** 쓰기 권한은 없다. 커머스 테이블 원본이 아니라 뷰를 계약면으로 두어, BE가 내부 스키마를 바꿔도 뷰의 컬럼만 유지하면 AI는 그대로 돈다.
+- **뷰를 못 읽어도 오류가 아니다.** 그 항을 0점으로 두고 200으로 응답한다. 이력을 못 읽으면 개인화가 약해지고, 인기를 못 읽으면 인기 항이 빠질 뿐 조회 경로는 살아 있다.
+- `v_book_popularity`는 BE가 집계해 주기적으로 갱신한다. 갱신이 늦으면 인기 값이 낡을 뿐 장애가 아니다. `as_of`로 언제 집계된 값인지 알 수 있다.
+- 인기 값의 출처가 이 뷰 하나뿐이라 **검색의 인기순과 추천의 인기 항이 같은 값을 본다.**
 
 ---
 
@@ -57,6 +71,9 @@
 |centroid(취향 벡터)|사용자 취향을 대표하는 벡터. 좋아한 책, 태그, 기억 벡터의 가중평균이다|
 |Pre-signed URL|만료 시간이 있는 임시 접근 URL. 이미지 업로드에 쓴다|
 |tool|AI가 백엔드에 요청하는 기능 단위(장바구니 담기 등). V2 쇼핑 에이전트 전용|
+|읽기 전용 뷰|BE가 소유한 커머스 데이터를 AI가 조회만 할 수 있게 연 창. 도서 카탈로그, 구매, 나의 도서관, 리뷰, 인기 집계. AI는 쓰지 않는다|
+|이력|한 사용자의 구매, 나의 도서관 담기, 리뷰를 묶어 부르는 말. 피드 규칙 점수의 항 이름이기도 하다|
+|인기|도서 단위 집계값. 24시간 판매, 조회 수와 리뷰 평점, 랭킹. v_book_popularity 하나에서만 읽는다|
 
 ---
 
@@ -158,7 +175,8 @@
 |500|internal_server_error|서버 내부 오류. 키워드, 벡터 검색이 둘 다 안 될 때(DB 장애 등)도 500|
 |200|search_success, X-Degraded: keyword-only|벡터 검색 불가. 키워드 검색 결과만 반환한다|
 
-- `popular`(인기순)은 자체 24h 판매, 조회 집계다.
+- `popular`(인기순)은 `v_book_popularity`의 24시간 판매, 조회 집계다. 챗봇의 후보 채점, 피드의 인기 항, cold_start 목록도 같은 뷰를 읽는다.
+- 검색은 개인화하지 않으므로 사용자 이력(구매, 도서관, 리뷰)을 읽지 않는다. 누가 검색하든 같은 순위다. 인기는 사용자와 무관한 도서 단위 값이라 이 원칙을 깨지 않는다.
 
 ---
 
@@ -215,9 +233,21 @@
 
 > 사용자 메시지로 추천 조건(spec)을 갱신하고 그 조건으로 도서를 조회한다. 갱신된 조건, 추천 카드 최대 3장, 답변 문장을 함께 반환한다.
 > 
+> **카드의 한 줄 이유(`reason_short`)와 상세 페이지용 긴 이유(`reason_long`)를 한 번의 LLM 호출로 함께 만든다.** 상세 페이지를 열 때 이유를 다시 생성하는 별도 엔드포인트는 두지 않는다. 카드를 고른 근거와 이유 문장이 같은 호출에서 나오므로 둘이 어긋나지 않고, 상세 진입에 LLM 지연이 없으며, 이유 캐시 테이블과 그 만료, 권한 규칙이 통째로 사라진다. 대신 사용자가 열어 보지 않는 카드의 긴 이유도 만들게 되어 턴당 출력 토큰이 늘어난다. **긴 이유의 보관은 BE 몫이다** — 카드와 함께 받아 두었다가 상세 페이지에서 그대로 쓴다.
+> 
 > (V2) image_ref가 있으면 이미지 요청으로 처리한다. message와 배타이며, 표지를 인식해 recognition을 채우고 spec.anchor_book을 갱신한다. 인식 전용 엔드포인트는 두지 않는다.
 > 
 > 서버는 대화를 저장하지 않는다. V1에서는 호출자가 spec과 최근 대화를 요청마다 실어 보낸다. V2에서는 백엔드가 대화 스레드를 보관한다.
+
+#### 처리(참고)
+
+1. 이번 메시지로 spec을 갱신한다. LLM이 한다
+2. 갱신된 spec으로 후보 10권을 뽑는다. 키워드와 벡터 순위를 합치고 취향 유사도로 점수를 매긴다. 취향은 취향 프로필에 **프로필 계산 이후에 생긴 이력**(구매, 담기, 리뷰)을 더한 것이고, 인기는 `v_book_popularity`에서 읽는다. 이미 산 책과 별점 1–2점을 준 책은 후보에서 뺀다
+3. LLM이 후보 중 3권을 고르고 카드마다 한 줄 이유(`reason_short`), 긴 이유(`reason_long`), 근거(`match_basis`)를 **한 번의 호출로** 쓴다. 고른 순서가 곧 rank이며,  
+    match_score는 후보 점수 그대로라 내림차순이 아닐 수 있다
+4. 한 줄 이유를 못 만든 책은 뺀다. 그래서 3장보다 적을 수 있다. 긴 이유만 비면 카드는 남기고 `reason_long: null`로 둔다(BE는 상세 페이지의 이유 영역을 숨긴다)
+
+LLM 장애면 1과 3을 건너뛰고 요청의 spec으로 2만 돌려 점수 상위 3권을 낸다. degraded: true. 이때 `reason_short`는 규칙으로 만들고 `reason_long`은 `null`이다
 
 #### **입력**
 
@@ -301,12 +331,13 @@
         "title": "달러구트 꿈 백화점",
         "author": "이미예",
         "price": 12420,
+        "cover_url": "https://…/1088.jpg",
         "reason_short": "비 오는 날의 차분한 분위기와 어울리는 따뜻하고 가벼운 판타지예요.",
+        "reason_long": "비 오는 날에 어울리는 책을 찾으셨죠. 꿈을 사고파는 상점이라는 설정을 따뜻한 문장으로 풀어내서, 창밖 빗소리와 같이 읽기 좋아요. 한 편이 짧게 끊겨 부담 없이 읽히고, 말씀하신 가격대도 넘지 않습니다.",
         "match_basis": [
           { "label": "분위기", "detail": "잔잔함" },
           { "label": "가격", "detail": "조건 충족" }
-        ],
-        "reason_ref": "mr_chat_1088_123_9f2a"
+        ]
       }
     ],
     "followup": null,
@@ -389,15 +420,16 @@
 |---|---|---|
 |reply|string|말풍선 1–2문장(이미지 턴은 책 소개). 최대 200자. 스트리밍 시 이 필드만 흘려보냄|
 |spec|object|업데이트된 spec(6개 키). 다음 턴 요청에 그대로 싣는다|
-|cards|object[]|추천 카드 최대 3장, 배열 순서가 순위. 이유를 못 만든 책은 뺌. 이미지 턴은 책이 매칭된 경우(recognized: true)에만 채우고 그 외 []|
+|cards|object[]|추천 카드 최대 3장, 배열 순서가 순위. 한 줄 이유를 못 만든 책은 뺌(긴 이유만 비면 카드는 남고 reason_long이 null). 이미지 턴은 책이 매칭된 경우(recognized: true)에만 채우고 그 외 []|
 |cards[].book_id|int|도서 ID|
-|cards[].rank|int|추천 순위 1–3. 배열 순서와 같다. 상세 이유 요청에 그대로 전달한다|
-|cards[].match_score|int|매칭 점수 0–100. 이번 요청 조건(spec.semantic) 유사도와 취향 유사도를 함께 쓴다. 개인화 추천 목록의 점수와 계산식이 다르다|
+|cards[].rank|int|추천 순위 1–3. 배열 순서와 같다|
+|cards[].match_score|int|매칭 점수 0–100. 이번 요청 조건(spec.semantic) 유사도와 취향 유사도(취향 프로필 + 프로필 이후의 이력)를 함께 쓴다. 개인화 추천 목록의 점수와 계산식이 다르다|
 |cards[].title, .author|string|제목, 저자|
 |cards[].price|int|판매가(원)|
-|cards[].reason_short|string|한 줄 추천 이유(카드용). 근거 없는 내용은 넣지 않음|
-|cards[].match_basis|object[]|근거 항목 {label, detail}. 카드에 함께 반환하는 값이며, 상세 이유 API는 자체 근거를 따로 만든다|
-|cards[].reason_ref|string|카드마다 다른 키. 상세 이유를 요청할 때 그대로 보냄. 카드를 만든 근거 그대로 긴 이유를 만들기 위해 카드마다 키를 둠|
+|cards[].cover_url|string|표지 이미지 URL|
+|cards[].reason_short|string|한 줄 추천 이유(카드용). 최대 80자. 근거 없는 내용은 넣지 않음|
+|cards[].reason_long|string?|긴 추천 이유(도서 상세 페이지용) 2–4문장, 최대 300자. reason_short와 같은 LLM 호출에서 같은 근거로 만든다. 못 만들면 null(degraded일 때 포함)|
+|cards[].match_basis|object[]|근거 항목 {label, detail}. 두 이유 문장과 같은 근거다|
 |followup|string?|텍스트 턴에서 카드가 없으면 되묻는 문장, 있으면 null. 이미지 턴은 항상 null(안내는 buttons로)|
 |buttons|object[]|호출자가 제시할 후속 동작 목록. 없으면 []. action 값은 5장 action 표 참고|
 |recognition|object?|이미지 턴에만 값이 있고 그 외 null|
@@ -406,7 +438,9 @@
 |recognition.candidates|object[]|recognized: false일 때 후보 최대 3개, confidence 내림차순. 항목: book_id, title, author, cover_url, confidence(0–1, 내부 판정용). 그 외 []|
 |degraded|bool|true면 LLM 장애로 규칙만으로(직전 조건으로 검색만) 만든 응답. 다른 API는 헤더로 알리지만 이 API는 스트리밍 때문에 본문에 넣음|
 
-- `reason_ref`는 턴, 대화마다 다른 키다. 챗봇이 카드를 만들 때 이 키로 한 줄 이유, 근거를 저장해 두고, 상세 이유 API가 그 자리에 긴 이유를 채운다.
+- **긴 이유는 이 응답이 마지막 생성 지점이다.** AI 서버는 카드를 캐시하지 않으므로, BE가 `reason_long`을 카드와 함께 보관했다가 상세 페이지에서 그대로 보여준다. 같은 책을 다시 상세로 열어도 AI를 부르지 않는다.
+- 두 이유는 같은 근거(`match_basis`)에서 나온다. 한 줄 이유는 카드 한 줄, 긴 이유는 그 근거를 질의와 취향에 붙여 2–4문장으로 푼 것이다.
+- **이력과 인기는 요청에 담기지 않는다.** 서버가 `user_id`로 `v_user_purchases`, `v_user_library`, `v_user_reviews`를, book_id로 `v_book_popularity`를 직접 읽는다. 호출자가 보낼 것도, 최신인지 신경 쓸 것도 없다.
 - 표지를 읽지 못한 경우와 읽었으나 카탈로그에 없는 경우를 구분하지 않는다. 두 경우 모두 같은 안내 reply를 반환한다.
 
 #### **에러**
@@ -429,6 +463,8 @@
 ### **④ 개인화 추천 목록: `POST /recommendations/feed`**
 
 > 취향 프로필로 개인화 추천 목록을 만든다. 검색어를 받지 않는다. 점수는 규칙 기반 점수(작가, 카테고리, 태그, 이력, 인기)와 취향 벡터 유사도의 가중합이며 LLM을 호출하지 않는다.
+> 
+> 규칙 점수의 두 항은 각각 출처가 있다. **이력**은 `v_user_purchases`, `v_user_library`, `v_user_reviews`를 `user_id`로 읽은 것이고, **인기**는 `v_book_popularity`(24시간 판매, 조회, 리뷰 평점, 랭킹)다. 둘 다 요청에 담기지 않고 서버가 읽는다. 값이 없는 도서는 인기 항 0점으로 계산한다.
 > 
 > 개인화가 없는 판매량 순위 목록은 이 API의 범위가 아니다.
 > 
@@ -504,11 +540,12 @@
 |items[].cover_url|string|표지 이미지 URL|
 |items[].match_score|int|규칙 점수와 취향 유사도의 가중합, 0–100. 정렬과 필터에 쓴다. cold_start가 true면 0|
 |items[].reason_short|string|카드용 한 문장. 규칙 기반 생성, LLM 안 씀|
-|items[].match_basis|object[]|근거 항목 {label, detail}. 규칙 기반 생성. 상세 이유 API는 이 값을 받지 않고 자체 재구성한다|
+|items[].match_basis|object[]|근거 항목 {label, detail}. 규칙 기반 생성. 상세 페이지도 이 값을 그대로 쓴다|
 |next_cursor|string?|다음 페이지 커서. 마지막이면 null|
 |cold_start|bool|true면 취향 정보가 없어 개인화를 끄고 인기, 신간으로 채운 목록|
 
-- 이 API의 항목에는 reason_ref가 없다. 상세 이유는 context를 feed로 지정해 요청한다. V1에서는 쓰지 않는 예약 경로다.
+- **피드 항목에는 긴 이유가 없다.** 상세 페이지의 긴 이유는 대화형 추천 카드에서만 나온다(③의 `reason_long`). 피드에서 들어간 상세 페이지는 `reason_short`와 `match_basis`만 보여준다. 피드는 LLM을 호출하지 않는다는 원칙을 지키기 위해서다.
+- 커서 제외 규칙의 ’조회, 구매 이력’은 `v_user_purchases`, `v_user_library`를 말한다. 이미 산 책과 담은 책, 별점 1–2점을 준 책은 목록에서 빼되, 커서 발급 이후에 생긴 것은 제외 대상에서 뺀다(카드를 보고 돌아와 스크롤해도 목록이 밀리지 않게).
 - `filters` 없이 후보가 0건인 경우는 없다. `filters`로 0건이면 `items: []`, `next_cursor: null`로 200을 돌려준다. 에러가 아니며 필터를 임의로 풀지 않는다.
 
 #### **응답 코드**
@@ -524,97 +561,7 @@
 
 ---
 
-### **⑤ 추천 근거 상세: `POST /books/{bookId}/match-reason`**
-
-> 특정 도서가 그 사용자에게 추천된 근거를 문장으로 만든다. 생성 결과는 캐시하며, 캐시 적중 시 p95 100ms다.
-> 
-> 어떤 추천에서 비롯된 요청인지에 따라 생성 방식이 다르고 context로 구분한다.
-> 
-> - context가 chat이면 대화형 추천이 만든 카드가 근거다. 카드의 한 줄 이유를 LLM으로 2~4문장으로 확장한다. 캐시에 없을 때만 LLM을 호출한다. 매칭 점수를 함께 반환한다.
-> - context가 feed면 개인화 추천 목록이 근거다. LLM 없이 취향 프로필과 도서 정보를 피드와 같은 규칙으로 재구성한다. 매칭 점수는 반환하지 않는다. V1에서는 쓰지 않는 예약 경로다.
-> 
-> 추천을 거치지 않은 조회에는 근거가 없으므로 호출하지 않는다.
-> 
-> 이유는 요청 시점에 생성한다.
-
-#### **입력**
-
-```json
-{
-  "user_id": 123,
-  "context": "chat",
-  "reason_ref": "mr_chat_1088_123_9f2a",
-  "rank": 1,
-  "match_score": 87,
-  "spec": {
-    "intent": "semantic",
-    "exact": { "title": null, "author": null, "publisher": null },
-    "filters": {},
-    "semantic": "이별 후 위로가 되는 잔잔한 소설",
-    "anchor_book": null,
-    "exclude": []
-  }
-}
-```
-
-|필드|타입|필수|설명|
-|---|---|---|---|
-|bookId (경로)|int|Y|대상 도서 ID|
-|user_id|int|Y|사용자 ID. 이유 캐시를 사용자별로 나누는 기준|
-|context|enum|Y|근거가 된 추천의 출처. chat은 대화형 추천, feed는 개인화 추천 목록. 이 값에 따라 아래 필드의 필요 여부와 생성 방식이 달라진다|
-|reason_ref|string|N|챗봇 카드에서 받은 키. 이 키로 캐시된 이유가 있으면 그대로 반환(cached: true), 없으면 카드의 한 줄 이유, 근거와 spec으로 새로 만들어 저장. feed는 (user_id, book_id, profile_version)이 키|
-|rank|int|N|추천 순위. 응답에 그대로 반환한다. feed는 근사값이다|
-|match_score|int|N|매칭 점수 0–100. 응답에 그대로 반환한다. context가 chat이면 필요하고, feed면 보내지 않으며 응답도 null|
-|spec|object|N|그 카드를 만든 턴의 spec. 저장된 게 없을 때 새로 만드는 재료. 반드시 그 카드가 나온 턴의 값이어야 함. 최신 조건을 쓰면 옛 카드에 엉뚱한 이유가 붙음|
-
-#### **출력 (200)**
-
-```json
-{
-  "message": "reason_success",
-  "data": {
-    "book_id": 1088,
-    "context": "chat",
-    "rank": 1,
-    "match_score": 87,
-    "reason_long": "찾으시던 '이별 후 위로가 되는 잔잔한 소설'에 맞춰 골랐어요. 담담한 문장으로 이별 이후를 다루고, 300쪽 이하라 부담이 적습니다. 선호하신 에세이 취향과도 결이 닿아요.",
-    "match_basis": [
-      { "label": "선호 카테고리", "detail": "에세이" },
-      { "label": "분량", "detail": "300쪽 이하" }
-    ],
-    "cached": true
-  }
-}
-```
-
-|필드|타입|설명|
-|---|---|---|
-|book_id|int|도서 ID|
-|context|enum|요청 값 그대로|
-|rank|int?|요청 값 그대로. 없으면 null|
-|match_score|int?|요청 값 그대로(다시 계산 안 함). feed거나 없으면 null|
-|reason_long|string?|긴 추천 이유 2–4문장. chat은 한 줄 이유를 풀어 쓴 것, feed는 취향 매칭 설명. 못 만들면 null|
-|match_basis|object[]|근거 항목 {label, detail}. 없으면 []|
-|cached|bool|true면 캐시된 이유를 반환|
-
-#### **응답 코드**
-
-|상태|message|언제|
-|---|---|---|
-|400|invalid_request|형식, 길이 위반. chat인데 reason_ref, spec, match_score가 없을 때 포함|
-|401|unauthorized|서비스 토큰 없음, 불일치|
-|403|reason_ref_forbidden|reason_ref가 다른 사용자, 다른 책의 카드 키일 때. 재시도하지 않고 섹션을 숨김|
-|404|book_not_found|bookId가 카탈로그에 없음|
-|422|spec_schema_violation|spec이 형식 위반. 재시도 없이 섹션을 숨김(403과 같음)|
-|429|rate_limited|호출 한도 초과. Retry-After 헤더(대기 초)를 함께 보냄|
-|500|internal_server_error|서버 내부 오류|
-|503|upstream_unavailable|업스트림 LLM 장애, 한도. Retry-After 뒤 재시도|
-|504|generation_timeout|이유 생성 30초 초과(chat에서만)|
-|200|reason_success, X-Degraded: llm-off|캐시에 없고 LLM도 불가. 규칙으로 구성한 짧은 이유를 반환하며 캐시에 저장하지 않는다|
-
----
-
-### **⑥ 취향 기억 추출: `POST /preferences/extractions` (V2)**
+### **⑤ 취향 기억 추출: `POST /preferences/extractions` (V2)**
 
 > **야간 배치**가 그날 활동이 있었던(종료된) 대화 세션을 모아 **세션 단위로** 호출한다. 세션의 메시지 전체를 LLM에 넣어 취향 사실을 뽑고, 각 사실을 임베딩해 벡터와 함께 돌려준다. 저장은 BE가 한다(취향 테이블에 한 행씩). AI 서버는 입력을 저장하지 않는다.
 
@@ -690,9 +637,13 @@
 
 ---
 
-### **⑦ 취향 프로필 생성: `POST /preferences/profile`**
+### **⑥ 취향 프로필 생성: `POST /preferences/profile`**
 
-> 온보딩 응답과 취향 기억 전체로 취향 프로필(취향 벡터와 태그 가중치)을 만들어 저장한다. 개인화를 쓰는 모든 API가 이 프로필을 참조한다.
+> 온보딩 응답과 취향 기억으로 취향 프로필(취향 벡터와 태그 가중치)을 만들어 저장한다. 개인화를 쓰는 모든 API가 이 프로필을 참조한다.
+> 
+> **구매, 나의 도서관, 리뷰는 요청으로 받지 않는다.** 서버가 `user_id`로 `v_user_purchases`, `v_user_library`, `v_user_reviews`를 읽어 계산에 넣는다. 호출자가 이력을 모아 보낼 필요가 없고, 이력이 최신인지도 신경 쓰지 않아도 된다.
+> 
+> 호출 시점은 **온보딩 완료 직후**와 **취향 기억이 바뀔 때** 둘뿐이다. 구매나 리뷰가 늘었다고 다시 부르지 않아도 된다 — 프로필을 만든 뒤에 생긴 이력은 ③, ④가 채점할 때 그 자리에서 읽어 더한다(아래 처리 참고).
 > 
 > 호출할 때마다 전체를 다시 계산한다. 취향 기억을 지웠을 때 그 몫만 분리해 뺄 수 없기 때문이다.
 > 
@@ -743,13 +694,17 @@
 |memories|object[]|N|저장된 취향 기억 전체 {type, value, vector, dim}. 매번 전체를 보내 처음부터 다시 계산. 작가 취향은 이 경로로만 들어옴(type: author). 최대 500건(넘으면 최근 500건만)|
 
 - memories[].dim이 서버가 쓰는 벡터 인덱스 차원과 다르면 400 invalid_request로 거절한다.
+- 이력은 요청 필드가 아니라 뷰에서 읽으므로, 같은 `idempotency_key`에 같은 본문이어도 그 사이 구매가 생기면 결과가 달라질 수 있다. 멱등 규약은 **재계산을 건너뛰고 저장된 결과를 그대로 돌려주는 것**이라 이 경우에도 응답은 일관된다.
 
 #### **출력 (200)**
 
 ```json
 {
   "message": "profile_success",
-  "data": { "cold_start": false, "profile_version": 3 }
+  "data": {
+    "cold_start": false,
+    "profile_version": 3
+  }
 }
 ```
 
@@ -760,20 +715,38 @@
 
 #### **처리(참고)**
 
-```
+```python
+이력 = v_user_purchases ∪ v_user_library ∪ v_user_reviews  (user_id로 조회)
+
 centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가벡터
-                   ∪ 카테고리, 태그 사전임베딩 벡터 ∪ memories[].vector )
-태그 가중치 = 온보딩 태그 + 기억 type 집계
-→ {centroid, tag_weights, cold_start} 를 취향 프로필 테이블에 upsert
+                   ∪ 카테고리, 태그 사전임베딩 벡터 ∪ memories[].vector
+                   ∪ 이력 책들의 문서벡터(구매 3, 리뷰 4~5점 2, 담기 1) )
+태그 가중치 = 온보딩 태그 + 기억 type 집계 + 이력 책들의 카테고리 점수
+→ {centroid, tag_weights, cold_start, computed_at} 을 취향 프로필 테이블에 upsert
 ```
 
 |취향 조각|벡터 출처|언제|
 |---|---|---|
 |좋아한 책 (liked_book_ids)|책 적재 때 만든 벡터 재사용|이미 있음|
+|구매, 도서관, 리뷰 책 (이력 뷰)|같은 도서 임베딩 재사용|이미 있음|
 |관심 작가 (memories type: author)|작가 대표 벡터(그 작가 책들의 평균 등)|미리 만들어 둠|
 |관심 카테고리, 태그|종류가 적어 미리 벡터로|미리 만들어 둠|
 |기억 문장|취향 추출 때 벡터로|야간 배치, 문장당 1번|
 |reading_times, criteria|벡터 없음. 태그 신호로만||
+
+**이력 가중치**. 카테고리 점수와 centroid 가중평균에 같은 값을 쓴다.
+
+|이력|뷰|가중치|비고|
+|---|---|---|---|
+|구매|v_user_purchases|3|돈을 쓴 신호라 가장 세게 본다|
+|리뷰 4–5점|v_user_reviews|2|만족한 책|
+|나의 도서관 담기|v_user_library|1|관심 표시|
+|리뷰 1–2점|v_user_reviews|−2|싫다는 신호. centroid 재료에서는 빼고(가중평균에 넣지 않는다) 카테고리 점수만 깎는다. 그 책 자체는 추천에서 제외한다|
+|리뷰 3점|v_user_reviews|0|중립. 쓰지 않는다|
+
+- 같은 책이 여러 뷰에 있으면(구매한 책에 리뷰까지 쓴 경우) **가장 큰 가중치 하나만** 쓴다. 더하지 않는다.
+- 이력이 하나도 없고 온보딩도 건너뛰었으면 `cold_start: true`다. 구매나 리뷰가 하나라도 있으면 개인화를 켠다.
+- **`computed_at`은 응답에 나가지 않는 내부 값이다.** 프로필 행에 함께 저장해 두고, ③, ④가 채점할 때 그보다 나중에 생긴 이력만 골라 그 요청의 점수에 더한다(같은 가중치 표를 쓴다). 프로필을 다시 만들지 않아도 방금 산 책이 다음 추천에 반영되고, 프로필에 이미 녹아든 이력을 두 번 더하는 일도 없다. **이 보정은 전부 AI 서버 안에서 끝나므로 호출자가 할 일은 없다.**
 
 #### **에러**
 
@@ -788,7 +761,7 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 ---
 
-### **⑧ 쇼핑 에이전트: `POST /agent/act` (V2)**
+### **⑦ 쇼핑 에이전트: `POST /agent/act` (V2)**
 
 > 대화 중에 나온 쇼핑 요청(“담아줘”, “빼줘”, “3만원 안에서 골라줘”, “재고 있어?”, “1번이랑 3번 뭐 달라”, “배송 언제?”)을 알아듣고 백엔드 기능(tool)을 대신 실행한다. **서버에 대화를 저장하지 않는다**. 대화 맥락은 요청에 담겨 온다. 주문 생성, 결제는 범위 밖이며 결제 화면으로의 이동만 안내한다.
 > 
@@ -1050,7 +1023,7 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 ---
 
-### **⑨ 서버 상태 점검: `GET /health`**
+### **⑧ 서버 상태 점검: `GET /health`**
 
 > 배포, 모니터링용 상태 점검. 요청 본문과 인증이 없으며, 응답 envelope의 유일한 예외다. **인증이 없는 대신 네트워크 레벨에서 내부망에만 노출한다**. 커밋 해시, 구성 요소 상태가 밖으로 나가지 않도록.
 
@@ -1096,40 +1069,45 @@ centroid = 가중평균( liked 책 문서벡터 ∪ memories(type:author) 작가
 
 **연동 구조 설명**
 
-북적북적은 **책을 파는 커머스**다. 회원, 카탈로그, 장바구니, 주문, 결제는 전부 백엔드가 한다. AI 서버는 그 위에 “무엇을 보여줄지”를 얹는다. 검색 순위, 챗봇이 골라주는 3권, 홈 피드, 도서 상세의 추천 이유, 그 바탕인 취향 프로필. 재고, 가격, 결제에는 관여하지 않는다.
+북적북적은 **책을 파는 커머스**다. 회원, 카탈로그, 장바구니, 주문, 결제는 전부 백엔드가 한다. AI 서버는 그 위에 “무엇을 보여줄지”를 얹는다. 검색 순위, 챗봇이 골라주는 3권과 그 이유(카드용 한 줄, 상세용 긴 문장), 홈 피드, 그 바탕인 취향 프로필. 재고, 가격, 결제에는 관여하지 않는다. 구매, 나의 도서관, 리뷰, 인기 집계는 백엔드가 주인이고, AI는 도서 카탈로그를 읽던 것과 같은 **읽기 전용 뷰**로 순위 계산에 필요한 만큼만 읽는다.
 
 ```mermaid
 flowchart TB
     U[사용자] --> FE[프론트엔드]
     FE --> BE[백엔드: 회원, 카탈로그, 장바구니, 주문, 결제]
     subgraph AI[AI 서버]
-        F5["취향이 쌓인다<br/>⑦ /preferences/profile: 온보딩, 기억 변경 시 다시 만든다<br/>(V2) ⑥ /preferences/extractions: 야간 배치로 대화에서 취향 추출"]
+        F5["취향이 쌓인다<br/>⑥ /preferences/profile: 온보딩 완료 · 기억 변경 시<br/>(V2) ⑤ /preferences/extractions: 대화에서 취향 추출"]
         F1["책을 찾는다<br/>① /search: 키워드 + 의미 유사도, LLM 없음<br/>0건이면 'AI 추천으로 가볼까요?' 배너 신호"]
-        F2["말로 추천받는다<br/>③ /recommendations/chat: 조건 해석 → 후보 검색<br/>→ 카드 3장 (순위, 매칭 점수, 한 줄 이유)"]
+        F2["말로 추천받는다<br/>③ /recommendations/chat: 조건 해석 → 후보 검색<br/>→ 카드 3장 (순위, 매칭 점수)<br/>+ 한 줄 이유와 긴 이유를 한 번에"]
         F3["홈에서 받아본다<br/>④ /recommendations/feed: 취향 순 목록, LLM 없음"]
-        F4["왜 이 책인지 본다<br/>⑤ 도서 상세 추천 이유: 한 줄 이유를 2~4문장으로"]
-        AG["(V2) 대화로 장바구니를 다룬다<br/>⑧ /agent/act"]
+        AG["(V2) 대화로 장바구니를 다룬다<br/>⑦ /agent/act"]
     end
-    BE -->|온보딩 완료, 기억 변경| F5
+    BE -->|온보딩 완료 · 기억 변경| F5
     BE -->|검색어| F1
     BE -->|사용자 메시지| F2
     BE -->|홈 진입| F3
-    BE -->|추천 카드 클릭| F4
     BE -->|쇼핑 요청| AG
+    BE --- V[("읽기 전용 뷰<br/>도서 카탈로그 · 구매 · 나의 도서관<br/>리뷰 · 인기 집계<br/>(BE 소유, AI는 읽기만)")]
+    V -. 인기 .-> F1
+    V -. 이력 · 인기 .-> F2
+    V -. 이력 · 인기 .-> F3
+    V -. 이력 .-> F5
     F5 -. 취향 프로필 .-> F2
     F5 -. 취향 프로필 .-> F3
-    F5 -. 취향 프로필 .-> F4
-    F2 -. 카드의 한 줄 이유 + reason_ref .-> F4
+    F2 -->|카드 + reason_long| DET["도서 상세 페이지<br/>BE가 보관한 긴 이유를 그대로 표시<br/>(AI 재호출 없음)"]
     AG -. "tool: 담기, 주문 요약, 재고, 도서 메타<br/>(V1에는 없는 유일한 역방향)" .-> COM["백엔드: 장바구니, 주문, 카탈로그"]
 ```
 
 **핵심 설계 원칙**
 
 - 프론트엔드는 AI 서버를 직접 호출하지 않는다. 모든 호출이 백엔드를 거치며 AI 서버는 서비스 토큰만 검증한다.
-- 검색과 개인화 추천 목록은 LLM을 호출하지 않는다. LLM 장애 시에도 조회와 구매 경로가 유지된다. 영향을 받는 것은 대화형 추천과 추천 근거 상세이며, 근거 상세는 규칙 기반 응답으로 대체한다.
-- 취향 프로필이 개인화의 단일 소스다. 대화형 추천, 개인화 목록, 근거 상세가 같은 프로필을 참조한다. 취향 기억이 바뀌면 프로필을 다시 계산한다.
+- 검색과 개인화 추천 목록은 LLM을 호출하지 않는다. LLM 장애 시에도 조회와 구매 경로가 유지된다. 영향을 받는 것은 대화형 추천 하나이며, 규칙만으로 만든 축소 응답(`degraded: true`)으로 대체한다. 이때 긴 이유는 만들지 못해 `null`이다.
+- **추천 이유는 카드를 만든 그 호출에서만 나온다.** 한 줄 이유와 긴 이유를 한 번의 LLM 호출로 함께 만들어 카드에 실어 보내고, 상세 페이지는 BE가 보관한 그 문장을 그대로 쓴다. 이유를 다시 만드는 엔드포인트도, AI 쪽 이유 캐시도 없다. 카드와 상세의 근거가 어긋날 수 없고, 취향 기억을 지웠을 때 옛 취향이 담긴 이유 문장이 AI 서버에 남는 문제도 사라진다.
+- 취향 프로필이 개인화의 단일 소스다. 대화형 추천과 개인화 목록이 같은 프로필을 참조한다. 온보딩이나 취향 기억이 바뀌면 프로필을 다시 계산하고, 프로필을 만든 뒤에 생긴 이력은 채점할 때 그 자리에서 읽어 더한다.
+- **이력과 인기는 새 경로로 받지 않는다.** AI가 도서 카탈로그를 읽던 것과 같은 읽기 전용 뷰에서 읽는다. 요청 본문에 실리지 않으므로 호출자가 이력을 모아 보낼 일도, 그게 최신인지 따질 일도 없다. 인기 값의 출처가 뷰 하나뿐이라 검색의 인기순과 추천의 인기 항이 같은 값을 본다.
+- AI는 그 뷰에 쓰지 않는다. 커머스 데이터의 주인은 끝까지 백엔드이고, AI가 만드는 것은 도서 임베딩과 취향 프로필뿐이다.
 - AI 서버는 대화를 저장하지 않는다. 추천 조건과 최근 대화를 요청마다 받는다. 사용자별 상태가 없어 어느 인스턴스로 요청이 가도 결과가 같다.
-- V1의 호출 방향은 백엔드에서 AI 서버로 한 방향이다. 역방향은 V2 쇼핑 에이전트에만 있다. AI 서버가 쓰기 권한을 갖는 테이블은 도서 임베딩, 취향 프로필, 추천 근거 캐시 세 개다.
+- V1의 호출 방향은 백엔드에서 AI 서버로 한 방향이다. 역방향은 V2 쇼핑 에이전트에만 있다. AI 서버가 쓰기 권한을 갖는 테이블은 도서 임베딩, 취향 프로필 두 개다. 구매, 나의 도서관, 리뷰, 인기 집계는 읽기만 한다.
 
 **호출 시점별 엔드포인트**
 
@@ -1140,12 +1118,14 @@ flowchart TB
 |개인화 추천 목록 조회|/recommendations/feed|
 |대화형 추천 요청|/recommendations/chat|
 |대화형 추천에 이미지 첨부 (V2)|/recommendations/chat, image_ref 포함|
-|추천 근거 상세 조회|/books/{bookId}/match-reason|
+|추천 근거 상세 조회|없음. ③ 응답의 cards[].reason_long을 BE가 보관했다가 표시|
 |대화 세션 종료 후 야간 배치 (V2)|/preferences/extractions|
 |온보딩 완료, 취향 기억 변경|/preferences/profile|
+|구매, 담기, 리뷰 발생|호출 없음. AI가 채점할 때 뷰에서 읽는다|
+|판매, 조회, 평점, 랭킹 집계 갱신|호출 없음. BE가 v_book_popularity를 갱신하면 다음 요청부터 반영|
 |대화에서 쇼핑 의도 감지 (V2)|/agent/act|
 
-판매량 순위 목록은 개인화가 없어 이 API의 범위가 아니다. 추천 근거 상세는 추천을 거친 조회에만 존재한다.
+판매량 순위 목록은 개인화가 없어 이 API의 범위가 아니다. 도서 상세의 추천 이유는 추천을 거친 조회에만 존재한다 — 챗봇 카드로 들어온 경우에만 긴 이유가 있고, 검색이나 카테고리로 바로 들어온 상세 페이지에는 이유 영역이 없다.
 
 ---
 
@@ -1232,12 +1212,13 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
         "title": "…",
         "author": "…",
         "price": 12420,
+        "cover_url": "https://…/1088.jpg",
         "reason_short": "짧은 호흡에 유머가 섞인 연작이라 퇴근길 한 편씩 읽기 좋아요.",
+        "reason_long": "퇴근길에 읽을 짧은 소설을 찾으셨고, 유머가 있으면 좋겠다고 하셨죠. 한 편이 지하철 몇 정거장이면 끝나는 연작이라 끊어 읽기 좋습니다. 웃기려 애쓰지 않는 건조한 유머라 피곤한 저녁에도 부담이 없어요.",
         "match_basis": [
           { "label": "분위기", "detail": "유머" },
           { "label": "분량", "detail": "짧은 호흡" }
-        ],
-        "reason_ref": "mr_chat_1088_123_7c1b"
+        ]
       }
     ],
     "followup": null,
@@ -1279,9 +1260,10 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/chat> \
         "title": "…",
         "author": "…",
         "price": 13800,
+        "cover_url": "https://…/4021.jpg",
         "reason_short": "같은 결의 따뜻한 판타지예요.",
-        "match_basis": [{ "label": "분위기", "detail": "따뜻함" }],
-        "reason_ref": "mr_chat_4021_123_3d5e"
+        "reason_long": "찍어 보내신 《달러구트 꿈 백화점》과 같은 결의 따뜻한 판타지예요. 일상에 작은 환상을 하나 얹는 방식이 닮았고, 분량과 호흡도 비슷해서 이어 읽기 좋습니다.",
+        "match_basis": [{ "label": "분위기", "detail": "따뜻함" }]
       }
     ],
     "followup": null,
@@ -1375,81 +1357,7 @@ curl -X POST <https://ai.internal.bookjeok.com/recommendations/feed> \
 }
 ```
 
-### **예시 6: 도서 추천 이유 상세 `POST /books/{bookId}/match-reason`**
-
-캐시에 없어 새로 생성하고 reason_ref 키로 저장한다(cached: false):
-
-```bash
-curl -X POST <https://ai.internal.bookjeok.com/books/1088/match-reason> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"user_id":123,"context":"chat","reason_ref":"mr_chat_1088_123_9f2a","rank":1,"match_score":87,"spec":{"intent":"semantic","exact":{"title":null,"author":null,"publisher":null},"filters":{},"semantic":"이별 후 위로가 되는 잔잔한 소설","anchor_book":null,"exclude":[]}}'
-```
-
-```json
-{
-  "message": "reason_success",
-  "data": {
-    "book_id": 1088,
-    "context": "chat",
-    "rank": 1,
-    "match_score": 87,
-    "reason_long": "이별의 감정을 직접 파고들기보다 일상의 감각으로 감싸는 산문이라, 위로가 필요한 지금의 결에 맞아요. 한 편이 짧아 부담 없이 읽힙니다.",
-    "match_basis": [
-      { "label": "분위기", "detail": "잔잔한 위로" },
-      { "label": "분량", "detail": "짧은 편" }
-    ],
-    "cached": false
-  }
-}
-```
-
-같은 키로 재요청. 캐시된 결과를 반환하며 LLM을 호출하지 않는다:
-
-```json
-{
-  "message": "reason_success",
-  "data": {
-    "book_id": 1088,
-    "context": "chat",
-    "rank": 1,
-    "match_score": 87,
-    "reason_long": "이별의 감정을 직접 파고들기보다 일상의 감각으로 감싸는 산문이라, 위로가 필요한 지금의 결에 맞아요. 한 편이 짧아 부담 없이 읽힙니다.",
-    "match_basis": [
-      { "label": "분위기", "detail": "잔잔한 위로" },
-      { "label": "분량", "detail": "짧은 편" }
-    ],
-    "cached": true
-  }
-}
-```
-
-`context: feed`. LLM 없이 프로필로 재구성(`match_score`, `reason_ref` 미전송):
-
-```bash
-curl -X POST <https://ai.internal.bookjeok.com/books/3310/match-reason> \
-  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
-  -d '{"user_id":123,"context":"feed","rank":2}'
-```
-
-```json
-{
-  "message": "reason_success",
-  "data": {
-    "book_id": 3310,
-    "context": "feed",
-    "rank": 2,
-    "match_score": null,
-    "reason_long": "관심 카테고리인 에세이에서, 최근 조회하신 작가와 결이 닿는 잔잔한 산문이에요.",
-    "match_basis": [
-      { "label": "관심 카테고리", "detail": "에세이" },
-      { "label": "이력", "detail": "최근 조회한 작가" }
-    ],
-    "cached": true
-  }
-}
-```
-
-### **예시 7: 취향 기억 추출 (V2) `POST /preferences/extractions`**
+### **예시 6: 취향 기억 추출 (V2) `POST /preferences/extractions`**
 
 ```bash
 curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
@@ -1476,9 +1384,9 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/extractions> \
 }
 ```
 
-### **예시 8: 취향 프로필 생성 및 재계산 `POST /preferences/profile`**
+### **예시 7: 취향 프로필 생성 및 재계산 `POST /preferences/profile`**
 
-온보딩 완료. 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다.
+온보딩 완료. 응답만으로 프로필을 만들고 200 동기로 즉시 끝난다. 작가 취향은 `memories`(`type: author`)로만 들어온다. **구매, 도서관, 리뷰는 본문에 없다** — 서버가 `user_id`로 뷰에서 읽는다. 가입 직후라 읽어도 비어 있다.
 
 ```bash
 curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
@@ -1493,7 +1401,24 @@ curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
 }
 ```
 
-### **예시 9: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
+한 달 뒤. 취향 기억이 늘어 다시 부른다. 본문은 여전히 온보딩과 기억뿐이고, 그 사이의 구매·리뷰는 서버가 뷰에서 읽어 centroid에 넣는다.
+
+```bash
+curl -X POST <https://ai.internal.bookjeok.com/preferences/profile> \
+  -H "Authorization: Bearer$SERVICE_TOKEN" -H "Content-Type: application/json" \
+  -d '{"user_id":123,"idempotency_key":"prof_20261004_c3d4","onboarding":{"reading_times":["밤"],"criteria":["베스트셀러"],"categories":["에세이","한국소설"],"tags":["힐링","성장"],"liked_book_ids":[1088,3310]},"memories":[{"type":"author","value":"김영하의 문장을 좋아함","vector":[0.02,-0.01,"…"],"dim":1024},{"type":"mood","value":"이별 후 위로되는 잔잔한 소설을 찾음","vector":[0.01,-0.04,"…"],"dim":1024}]}'
+```
+
+```json
+{
+  "message": "profile_success",
+  "data": { "cold_start": false, "profile_version": 4 }
+}
+```
+
+이 사용자가 그 사이 2077을 사고 1502에 별점 2점을 줬다면, 2077은 가중치 3으로 centroid에 들어가고 1502는 centroid에서 빠진 채 추천에서도 제외된다. **호출자는 그 사실을 몰라도 된다.** 이 호출 이후에 생긴 구매·리뷰는 프로필을 다시 만들지 않아도 ③, ④가 채점할 때 반영한다.
+
+### **예시 8: 쇼핑 에이전트 턴 (V2) `POST /agent/act`**
 
 ```bash
 curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
@@ -1527,7 +1452,7 @@ curl -X POST <https://ai.internal.bookjeok.com/agent/act> \
 }
 ```
 
-### **예시 10: 서버 상태 점검 `GET /health`**
+### **예시 9: 서버 상태 점검 `GET /health`**
 
 ```bash
 curl <https://ai.internal.bookjeok.com/health>
@@ -1560,13 +1485,18 @@ curl <https://ai.internal.bookjeok.com/health>
 |인증, V2 역방향|AI→BE tool 호출도 같은 내부망 안이며 방향 전용 서비스 토큰(BE가 AI에 발급)으로 인증. 사용자 위임 토큰은 따로 쓰지 않음. 누구 장바구니인지는 BE가 tool 인자의 user_id로 다시 확인. 영향 범위가 장바구니 담기, 수정, 조회 수준이고 주문, 결제는 이 시스템 밖이라 이 정도로 둠|
 |상관관계 ID|모든 요청에 X-Request-Id 헤더 권장. 없으면 서버가 만들어 응답 헤더로 돌려줌. 로그를 이어 붙이는 키|
 |상한 초과 처리|개수 상한 초과는 최근 N개만 쓰고 200(recent_turns 20, conversation 40, liked_book_ids 50, memories 500). 항목 길이, 형식, 값 범위 위반과 size 50 초과는 400. 예외. context_cards(최대 10)는 초과 시 400(앞을 자르면 “N번” 해석이 어긋남)|
-|점수 필드|사용자에게 보이는 점수는 match_score(0–100)뿐|
+|점수 필드|사용자에게 보이는 점수는 match_score(0–100)뿐. 인기 집계(판매, 조회, 평점, 랭킹)는 순위 계산 입력이며 그대로 노출하지 않는다|
 |점수 필드 예외|응답에 싣되 사용자에게 노출하지 않는 0–1 값: 취향 추출 confidence, 지시 표현 해석 confidence, 표지 후보 confidence|
-|축소 알림 헤더|X-Degraded. 축소 응답일 때만 붙는다. keyword-only(검색), rule-only(피드), llm-off(상세 이유). BE가 FE로 전달|
+|축소 알림 헤더|X-Degraded. 축소 응답일 때만 붙는다. keyword-only(검색), rule-only(피드). BE가 FE로 전달|
 |축소 알림, 본문|챗봇 추천은 헤더 대신 본문 data.degraded로 알림. 스트리밍이면 200 헤더가 먼저 나가 헤더를 못 붙이기 때문|
 |재시도 헤더|Retry-After. 429, 503에만|
 |대화 원문|AI 서버는 저장하지 않고 로그에서도 가림. V1은 세션 안에서만, V2 스레드 보관은 BE 몫|
 |식별자|book_id, user_id는 커머스의 정수 ID|
+|추천 이유의 보관|한 줄 이유와 긴 이유는 ③ 응답에서 한 번에 나오고 AI 서버는 저장하지 않는다. 상세 페이지에 쓸 긴 이유는 BE가 카드와 함께 보관한다. 이유 재생성 엔드포인트는 없다|
+|커머스 데이터의 주인|도서 카탈로그, 구매, 나의 도서관, 리뷰, 인기 집계의 주인은 BE다. AI는 읽기 전용 뷰로 조회만 하고 쓰지 않는다. 요청 본문으로도 받지 않는다|
+|뷰 계약|AI가 읽는 것은 커머스 테이블 원본이 아니라 1장에 적은 뷰다. BE가 내부 스키마를 바꿔도 뷰의 컬럼만 유지하면 된다|
+|뷰를 못 읽을 때|오류가 아니다. 그 항을 0점으로 두고 200으로 응답한다. 이력을 못 읽으면 개인화가 약해지고, 인기를 못 읽으면 인기 항이 빠질 뿐이다|
+|이력 이중 반영 방지|프로필 행의 computed_at(내부 값)을 기준으로, 그보다 나중에 생긴 이력만 채점 때 더한다. AI 서버 안에서 끝나며 호출자가 할 일은 없다|
 |이미지 입력|BE가 올리고 Pre-signed URL을 image_ref로 넘김. AI 서버는 이미지를 저장하지 않음|
 |멱등 키(idempotency key)|/preferences/profile, /agent/act의 idempotency_key는 같은 규약. 같은 키, 같은 본문 = 저장 결과 200, 같은 키, 다른 본문 = 409. 키, 결과 매핑은 최소 24시간 보관|
 |멱등 키, tool 파생|한 턴에 쓰기 tool이 여러 번 나갈 수 있어, BE로 넘기는 tool별 키는 {idempotency_key}:{tool_call_index}(그 턴에서의 순번, 0부터). 턴 전체 재시도는 본문 키로, 개별 쓰기 중복은 파생 키로 막음|
