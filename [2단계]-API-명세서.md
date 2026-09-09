@@ -1,23 +1,6 @@
 # 북적북적 풀스택 API 명세서
 
-> GitHub Wiki에서 읽기 쉽도록 Notion의 API 목록을 Markdown과 `<details>` 구조로 변환한 문서입니다.
->
-> 원본: [Notion 풀스택 API 명세서](https://app.notion.com/p/3d5c174f9e7f8026be26cb360e8e1768?v=02dc174f9e7f83628d96084050756dbd&source=copy_link)
-
-## 문서 정보
-
-| 항목 | 내용 |
-| --- | --- |
-| 파트 | FS |
-| API 수 | 40개 |
-| 공통 응답 | `<code>{ result, data, error }</code>`를 가진 `<code>ApiResponse</code>` |
-
-## 읽는 방법
-
-- 도메인을 열면 해당 도메인의 API 목록을 확인할 수 있습니다.
-- API를 열면 Method, Path, 권한, 설명을 확인할 수 있습니다.
-- 원본에 상세 정보가 없는 항목은 추측하지 않고 `원본에 정의되지 않음`으로 표시했습니다.
-- 현재 원본에서 Request·Response 상세가 확인된 API는 해당 엔드포인트 내부에 함께 기록했습니다.
+> [Notion API 명세서](https://app.notion.com/p/3d5c174f9e7f8026be26cb360e8e1768?v=02dc174f9e7f83628d96084050756dbd&source=copy_link)
 
 ## API 목록
 
@@ -39,7 +22,7 @@
 
 ## 공통 응답
 
-Notion 원본은 모든 API 응답을 다음 세 필드를 가진 `ApiResponse`로 감싼다고 정의합니다.
+Notion 원본은 모든 API 응답을 다음 세 필드를 가진 `ApiResponse`로 정의합니다.
 
 ~~~text
 { result, data, error }
