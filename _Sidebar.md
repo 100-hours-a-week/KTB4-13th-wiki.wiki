@@ -30,6 +30,8 @@
 <details>
 <summary>설계 과제 · 풀스택</summary>
 
+- [[비즈니스 정책|비즈니스-정책-위키]]
+
 </details>
 
 <details>
