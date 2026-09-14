@@ -41,8 +41,6 @@ flowchart TB
     P7 -->|"cart/order/inventory tool"| BE["BE 커머스<br/>(V1엔 없는 유일한 역방향 호출.<br/>DB 복제는 BE→AI 단방향뿐)"]
 ```
 
-!image.png
-
 ---
 
 ## 파이프라인 A — 검색 (`POST /search`, V1, LLM 없음)
