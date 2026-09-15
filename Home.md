@@ -14,7 +14,6 @@
 > - [개발 일정](#개발-일정)
 > - [아키텍처 구조](#아키텍처-구조)
 > - [API 명세서](#api-명세서)
-> - [하위 위키 보기](#하위-위키-보기)
 > - [팀 컨벤션](#팀-컨벤션)
 
 
@@ -79,6 +78,8 @@
 </details>
 
 ## 파트별 진행 상황
+
+🔗 [통합 진행 보드 (GitHub Projects)](https://github.com/orgs/100-hours-a-week/projects/388)
 
 | 파트 | 담당자 | 위키 | 상태 |
 |------|--------|------|------|
@@ -153,14 +154,14 @@
 
 ## 팀원 소개
 
-| 이름 | 역할 | 주요 업무 |
-|------|------|-----------|
-| Connor | Frontend / Backend | 회원 및 서비스 기능 개발 |
-| Zeee | Frontend / Backend | 회원 및 서비스 기능 개발 |
-| Sevan | AI | AI 검색 및 추천 기능 개발 |
-| Jimmy | AI | AI 검색 및 추천 기능 개발 |
-| Ayel | Cloud | 인프라 구축, 배포 및 운영 환경 관리 |
-| Milo | Cloud | 인프라 구축, 배포 및 운영 환경 관리 |
+| 이름 | 역할 | 주요 업무 | 레포 |
+|------|------|-----------|------|
+| Connor | Frontend / Backend | 회원 및 서비스 기능 개발 | [Frontend](여기에_프론트엔드_레포_URL_삽입) · [Backend](여기에_백엔드_레포_URL_삽입) |
+| Zeee | Frontend / Backend | 회원 및 서비스 기능 개발 | [Frontend](여기에_프론트엔드_레포_URL_삽입) · [Backend](여기에_백엔드_레포_URL_삽입) |
+| Sevan | AI | AI 검색 및 추천 기능 개발 | [AI](여기에_AI_레포_URL_삽입) |
+| Jimmy | AI | AI 검색 및 추천 기능 개발 | [AI](여기에_AI_레포_URL_삽입) |
+| Ayel | Cloud | 인프라 구축, 배포 및 운영 환경 관리 | [Cloud](여기에_클라우드_레포_URL_삽입) |
+| Milo | Cloud | 인프라 구축, 배포 및 운영 환경 관리 | [Cloud](여기에_클라우드_레포_URL_삽입) |
 
 <br>
 
@@ -231,15 +232,11 @@
 ## 아키텍처 구조
 > (이미지 혹은 도식 첨부)
 
+- [AI 시스템 아키텍처](AI-Wiki#시스템-아키텍처)
+- [Cloud 시스템 아키텍처](Cloud-Wiki#시스템-아키텍처)
+- Frontend / Backend: 각 위키에 작성 예정
+
 <br>
 
 ## API 명세서
 - [Google Sheet](https://docs.google.com/spreadsheets/d/1QQxrlM8zeX3kVMFZFrhvxH9OO-CMwRqMXuAaYZi25_I/edit?usp=sharing)
-
-<br>
-
-## 하위 위키 보기
-- [Frontend Wiki 바로가기](#)
-- [Backend Wiki 바로가기](#)
-- [AI Wiki 바로가기](AI-Wiki)
-- [Cloud Wiki 바로가기](Cloud-Wiki)
