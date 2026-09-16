@@ -128,7 +128,7 @@ flowchart LR
 
 ---
 
-## 파이프라인 C — 홈 피드 (`POST /recommendations/feed`, V1, LLM 없음)
+## 파이프라인 C — 홈 피드 (`GET /recommendations/feed`, V1, LLM 없음)
 
 ```mermaid
 flowchart LR
