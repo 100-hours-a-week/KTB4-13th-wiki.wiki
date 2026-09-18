@@ -1,4 +1,4 @@
-> 🚧 작성중 · 담당 미정 · 수정 2026-09-18 · 짝 문서 [부록](AI-1-모델-API-명세-부록) · 원본 [모델-API-설계](https://github.com/100-hours-a-week/KTB4-13th-wiki/wiki/%EB%AA%A8%EB%8D%B8-API-%EC%84%A4%EA%B3%84)
+> 🚧 작성중 · 담당 김세훈 · 수정 2026-09-18 · 짝 문서 [부록](AI-1-모델-API-명세-부록) · 원본 [모델-API-설계](https://github.com/100-hours-a-week/KTB4-13th-wiki/wiki/%EB%AA%A8%EB%8D%B8-API-%EC%84%A4%EA%B3%84)
 
 **요약** BE ↔ AI 구간의 엔드포인트 8개와 공통 규약을 정의한다.
 
