@@ -268,8 +268,7 @@ ai:abc1234
 
 태그 불변성, Digest 고정 및 자동 이미지 정리 정책은 빠른 배포를 위해 초기 POC에서 제외한다.
 
-<img alt="v1" src="https://github.com/user-attachments/assets/983bfb82-fe56-4940-86e8-25e656f09faa" />
-
+<img alt="아키텍처2" src="https://github.com/user-attachments/assets/79bcdcd4-10ae-4a0e-ab98-74fe23e0a782" />
 
 ---
 > ✏️ 이 페이지는 레포 [docs/cld/1-initial-deploy/compose.md](https://github.com/100-hours-a-week/KTB4-13th-wiki/blob/main/docs/cld/1-initial-deploy/compose.md)에서 수정한다. 위키에서 직접 고치면 다음 반영 때 덮어써진다.

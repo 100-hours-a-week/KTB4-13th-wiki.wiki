@@ -183,9 +183,7 @@ V1은 일반 Peak Traffic 약 **0.18 RPS**, 홍보 직후 평균 Traffic 약 **0
 따라서 비용과 구축 복잡도를 줄이기 위해 필요한 서비스만 사용한다.
 
 ### 4.1. 전체 아키텍처
-
-<img alt="v1" src="https://github.com/user-attachments/assets/0e333943-4adc-4016-b203-9e6935a05ce0" />
-
+<img alt="아키텍처1" src="https://github.com/user-attachments/assets/00d44704-79a5-4633-b24f-e60e436dfd81" />
 
 - Frontend: S3, CloudFront
 - App EC2: Nginx, Spring Boot, MySQL
