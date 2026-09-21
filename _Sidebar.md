@@ -22,5 +22,6 @@
   - [Docker Compose 배포 구조 설계](CLD-1-Docker-Compose-배포-구조-설계)
   - [현재 구조의 한계 정의](CLD-1-현재-구조의-한계-정의)
 - [2 CI 파이프라인 설계](CLD-2-CI-파이프라인-설계)
+- [3 CD 파이프라인 설계](CLD-3-CD-파이프라인-설계)
 
 _이 사이드바는 `wiki_export.py --sidebar` 가 생성한다. 직접 수정하지 않는다._
