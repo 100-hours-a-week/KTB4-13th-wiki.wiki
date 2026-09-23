@@ -1,4 +1,4 @@
-> 🚧 작성중 · 담당 미정 · 수정 2026-09-17 · 상위 [초기 배포 설계](CLD-1-초기-배포-설계) · 원본 [3-Docker-Compose-기반-배포-구조-설계](https://github.com/100-hours-a-week/KTB4-13th-wiki/wiki/3-Docker-Compose-%EA%B8%B0%EB%B0%98-%EB%B0%B0%ED%8F%AC-%EA%B5%AC%EC%A1%B0-%EC%84%A4%EA%B3%84)
+> 🚧 작성중 · 담당 미정 · 수정 2026-09-23 · 상위 [초기 배포 설계](CLD-1-초기-배포-설계) · 원본 [3-Docker-Compose-기반-배포-구조-설계](https://github.com/100-hours-a-week/KTB4-13th-wiki/wiki/3-Docker-Compose-%EA%B8%B0%EB%B0%98-%EB%B0%B0%ED%8F%AC-%EA%B5%AC%EC%A1%B0-%EC%84%A4%EA%B3%84)
 
 **요약** App EC2와 AI EC2에서 각각 별도의 Docker Compose를 실행하며, Network·Port 분리, EBS 기반 데이터 저장, ECR·Git Commit SHA 기반 이미지 태깅을 정의한다.
 
@@ -137,11 +137,12 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "8000"
-      VECTOR_DB_DSN: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
-      VECTOR_DB_TABLE: "${VECTOR_DB_TABLE}"
+      DATABASE_URL: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
       EMBEDDING_MODEL: "${EMBEDDING_MODEL}"
       WORKER_COUNT: "${WORKER_COUNT}"
       EXTERNAL_AI_API_KEY: "${EXTERNAL_AI_API_KEY}"
+      CURSOR_SIGNING_KEY: "${CURSOR_SIGNING_KEY}"
+      AI_SERVICE_TOKEN: "${AI_SERVICE_TOKEN}"
       TZ: Asia/Seoul
     networks:
       - ai_net
