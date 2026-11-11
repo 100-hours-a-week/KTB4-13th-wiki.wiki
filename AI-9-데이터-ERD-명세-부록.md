@@ -14,7 +14,7 @@ flowchart LR
         SRC[("도서 카탈로그 · 인기 집계<br/>구매 · 나의 도서관 · 리뷰<br/>회원 · 온보딩 · 취향 기억")]
     end
     subgraph AIDB["AI PostgreSQL + pgvector"]
-        REP[("BE 복제 · 읽기만<br/>v_books · v_book_popularity<br/>v_user_purchases<br/>v_user_library · v_user_reviews")]
+        REP[("BE 복제 · 읽기만<br/>v_books · v_products<br/>v_book_popularity")]
         OWN[("AI 소유 · 쓰기<br/>book_embeddings<br/>taste_profile<br/>idempotency_records<br/>book_classes")]
     end
     BE --- SRC
@@ -22,7 +22,7 @@ flowchart LR
     AI --- OWN
     SRC ==>|"단방향 복제 · 역방향 없음"| REP
     REP -.-|"같은 DB라 필터와 벡터 정렬이 한 SQL<br/>book_embeddings → v_books FK"| OWN
-    BE -->|"요청 본문<br/>users · onboarding_responses · user_memories<br/>(AI DB에 저장하지 않음)"| AI
+    BE -->|"요청 본문<br/>users · onboarding_responses · user_memories<br/>이력(구매 · 나의 도서관 · 리뷰)<br/>(AI DB에 저장하지 않음)"| AI
     AI -.->|"응답 본문 · tool<br/>extractions · reason_long · cart.add<br/>(BE가 저장. AI DB에 원본 없음)"| BE
 ```
 
@@ -33,15 +33,9 @@ erDiagram
     USERS ||--o| TASTE_PROFILE : "챗봇, 피드, 에이전트 후보 채점이 user_id로 조회"
     USERS ||--o| ONBOARDING_RESPONSES : "요청으로 전달"
     USERS ||--o{ USER_MEMORIES : "요청으로 전달"
-    USERS ||--o{ V_USER_PURCHASES : "user_id"
-    USERS ||--o{ V_USER_LIBRARY : "user_id"
-    USERS ||--o{ V_USER_REVIEWS : "user_id"
     V_BOOKS ||--o| BOOK_EMBEDDINGS : "book_id (FK, cascade)"
     V_BOOKS ||--o| BOOK_CLASSES : "isbn13 (FK 아님)"
     V_BOOKS ||--o| V_BOOK_POPULARITY : "book_id"
-    V_BOOKS ||--o{ V_USER_PURCHASES : "book_id"
-    V_BOOKS ||--o{ V_USER_LIBRARY : "book_id"
-    V_BOOKS ||--o{ V_USER_REVIEWS : "book_id"
 
     BOOK_EMBEDDINGS {
         int book_id PK "AI 소유. v_books FK"
@@ -97,22 +91,6 @@ erDiagram
         float rating_avg "null 허용"
         int rating_count "리뷰 수"
         timestamptz as_of "집계 시각"
-    }
-    V_USER_PURCHASES {
-        int user_id "BE 복제"
-        int book_id ""
-        timestamptz purchased_at "computed_at·커서 발급 시각 비교 축"
-    }
-    V_USER_LIBRARY {
-        int user_id "BE 복제"
-        int book_id ""
-        timestamptz added_at "computed_at·커서 발급 시각 비교 축"
-    }
-    V_USER_REVIEWS {
-        int user_id "BE 복제"
-        int book_id ""
-        numeric rating "0.5-5.0"
-        timestamptz created_at "computed_at 비교 축"
     }
     USERS {
         int user_id PK "요청 본문. AI DB에 없음"
