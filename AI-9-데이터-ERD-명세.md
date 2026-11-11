@@ -8,7 +8,7 @@
 
 | 구분 | 대상 | 원본 주인 | AI Postgres 안 | AI의 쓰기 |
 | --- | --- | --- | --- | --- |
-| AI 소유 | book_embeddings, taste_profile, idempotency_records | AI | 원본이 여기 있다 | 쓴다 |
+| AI 소유 | book_embeddings, taste_profile, idempotency_records, book_classes | AI | 원본이 여기 있다 | 쓴다 |
 | BE 복제 | v_books, v_book_popularity, v_user_purchases, v_user_library, v_user_reviews | BE(MySQL) | 사본이 여기 있다. 단방향 복제로 채워진다 | 쓰지 않는다. 써도 다음 복제에 덮인다 |
 | 요청 본문 통과 | users, onboarding_responses, user_memories | BE(MySQL) | 없다 | 저장하지 않는다 |
 | 응답 본문 산출 | extractions[], reason_long 등 (3.10) | 생성은 AI, 보관은 BE | 없다 | 저장하지 않는다 |
@@ -100,7 +100,7 @@ BE에서 도서가 삭제되어 복제로 `v_books` 행이 지워지면 이 행�
 
 **탈퇴한 사용자의 행은 삭제한다.** 사용자 취향에서 뽑아낸 개인 데이터이고 AI 서버가 소유하므로 복제로는 사라지지 않는다. AI 서버는 탈퇴 사실을 스스로 알 수 없어 BE가 알려 줘야 하며, BE가 모델 API 명세 ⑩ `DELETE /preferences/profile`로 지운다(AI #270).
 
-**행이 없거나 벡터가 없는 사용자는 개인화하지 않는다.** BE는 개인화 추천에 동의한 사용자만 취향 프로필 생성을 부르므로, 행이 없는 사용자는 동의하지 않은 사용자다. 챗봇·피드는 구매·리뷰 이력이 있어도 임시 취향을 만들지 않는다(AI #266).
+**행이 없거나 벡터가 없는 사용자는 개인화하지 않는다.** BE는 개인화 추천에 동의한 사용자만 취향 프로필 생성을 부르므로, 행이 없는 사용자는 동의하지 않은 사용자다. 챗봇·피드는 구매·리뷰 이력이 있어도 임시 취향을 만들지 않는다(AI #266). 기능 플래그(`interest_feed`)를 켜면, 벡터가 없어도 추천 목록(`feed`)에 책이 있는 사용자는 홈과 더 보기가 그 목록을 읽는다(AI #473).
 
 | 필드명 | 타입 | Null 허용 | 설명 | 필요한 이유 | 타입 근거 |
 | --- | --- | --- | --- | --- | --- |
@@ -111,11 +111,42 @@ BE에서 도서가 삭제되어 복제로 `v_books` 행이 지워지면 이 행�
 | profile_version | int | N | 프로필 판 번호 | 피드 커서에 실려 어느 프로필 기준의 목록인지 식별 | 순위 영향 값 변경 시에만 증가하는 단조 증가 정수 |
 | computed_at | timestamptz | Y | 이 프로필이 **반영한 이력 행들의 최대 시각**. 계산 시각이 아니다 | 챗봇·피드가 이 시각 이후의 이력만 가산해 이중 반영을 차단. 계산 시각으로 두면 복제가 늦은 이력이 프로필에도 가산에도 빠져 영구 누락된다 | 이력 테이블의 시각 컬럼과 직접 비교하므로 동일 타입. 반영한 이력이 없으면 Null이며 이때는 이력 전부를 가산한다 |
 
+**관심사별 추천 목록 칸**(AI #395). 아래 여덟 칸은 기능 플래그(`interest_feed`)가 켜져 있을 때만 쓰고 읽는다. 취향 프로필 생성이 관심사 점수를 계산하며 추천 목록 200권까지 뽑아 함께 저장하고, 홈과 더 보기는 요청 때 벡터를 조회하지 않고 그 목록을 읽는다.
+
+| 필드명 | 타입 | Null 허용 | 설명 | 필요한 이유 | 타입 근거 |
+| --- | --- | --- | --- | --- | --- |
+| interest_scores | jsonb | N | 관심사마다 재료(온보딩, 취향 기억, 책)별 점수 | 추천 목록의 자리를 관심사 점수대로 나눈다. ⑨가 다시 뽑을 때도 쓴다 | 관심사와 재료가 사용자마다 달라 고정 컬럼 불가. 기본 빈 객체 |
+| interest_vectors | jsonb | N | 관심사마다 검색어 벡터(실수 384개). 책이 있는 관심사는 그 책들의 벡터 평균, 키워드 관심사는 핵심어 벡터 | 관심사마다 가까운 책을 뽑는 검색어. ⑨는 요청 없이 이 값으로 다시 뽑는다 | 관심사 수가 사용자마다 달라 jsonb. 기본 빈 객체 |
+| conditions | jsonb | N | 늘 지킨다고 말한 조건 목록(쪽수·가격·출간연도) | 조건에 맞는 책을 목록의 앞에 둔다 | 문자열 목록. 기본 빈 배열 |
+| book_first_seen | jsonb | N | 이력의 책마다 AI 서버가 처음 본 날 | ⑨가 매칭 점수에 쓸 내 책을 다시 가를 때와 오래된 취향을 약하게 할 때 쓴다(뒤의 규칙은 미정) | ISBN에서 날짜로 가는 맵. 기본 빈 객체 |
+| feed | jsonb | Y | 추천 목록 200권(책마다 관심사와 매칭 점수)과, 시간 예산을 넘겨 대신한 관심사 | 홈과 더 보기가 읽는다. ⑨가 오늘 밤 시도한 날(`retried_on`)도 여기 둔다 | 순서 있는 목록. 아직 뽑지 않았으면 Null |
+| feed_version | int | N | 추천 목록의 판 번호 | 피드 커서에 실려, 스크롤하는 중에 목록이 다시 뽑혔는지 가린다 | 뽑을 때마다 1씩 오르는 정수. 기본 0 |
+| feed_prev | jsonb | Y | 바로 앞 판의 추천 목록(모양은 feed와 같음) | 스크롤하는 중에 목록이 바뀐 사용자가 이어 읽는다 | 앞 판이 없으면 Null |
+| feed_partial | bool | N | 시간 예산을 넘겨 인기 책으로 대신 채운 자리가 있는지 | ⑨가 이 표시가 있는 목록만 다시 뽑는다 | 두 값 분기. 기본 false |
+
 **tag_weights JSON 예시**
 
 ```json
 { "힐링": 0.8, "성장": 0.5, "에세이": 0.3 }
 ```
+
+**관심사별 추천 목록 칸 JSON 예시**
+
+```json
+{
+  "interest_scores": { "추리/스릴러": { "memory": 2.0, "books": 3.0 }, "역사": { "onboarding": 1.0 } },
+  "conditions": ["300쪽 이하", "2만 원 이하"],
+  "book_first_seen": { "9788937462788": "2026-10-15" },
+  "feed": {
+    "books": [{ "book_id": 123, "interest": "추리/스릴러", "match_score": 72 }],
+    "substituted": ["요리"],
+    "owned": [456, 789],
+    "disliked": [789]
+  }
+}
+```
+
+`feed`의 `owned`는 목록을 뽑을 때 뺀 가진 책(이력의 책과 2점 이하 리뷰 책), `disliked`는 그중 2점 이하 리뷰 책이다. 요청이 없는 ⑨가 목록을 다시 뽑을 때 복제한 이력 대신 읽는다(AI #537).
 
 ### 3.3 idempotency_records
 
@@ -272,6 +303,23 @@ BE 상품 표의 복제본이다. BE는 가격·재고를 책이 아니라 상�
 
 AI는 위 세 칸만 읽는다. 서버 표에는 상품명·원가 등 칸이 더 있다.
 
+### 3.12 book_classes
+
+AI 책 분류 표다(AI #421). 세부 분류 번호(정보나루 KDC 세분류), 독자 대상, 형태, 쪽수는 수집 덤프에만 있고 BE 책 표와 `v_books`에는 없다. 취향 프로필 생성이 산 책을 관심사로 가르고(세부 분류 번호), 추천 목록이 쪽수 조건을 매기는 데 쓴다. 수집 쪽이 덤프에서 만든 파일을 AI 서버의 적재 작업으로 넣고, 덤프가 새로 나오면 전량 바꿔 넣는다.
+
+- `v_` 접두사를 쓰지 않는다. BE 원본의 사본이 아니라 AI가 채우는 표다
+- `v_books`와 ISBN으로 잇되 외래 키는 걸지 않는다. 덤프에는 있고 책 표에는 없는 책, 그 반대도 있다
+- 값이 없는 칸은 Null이다. 세부 분류 번호는 덤프의 절반쯤에만 있다(10/15 기준 126만 권 중 68만 권)
+
+| 필드명 | 타입 | Null 허용 | 설명 | 필요한 이유 | 타입 근거 |
+| --- | --- | --- | --- | --- | --- |
+| isbn13 | text PK | N | ISBN 13자리 | `v_books.isbn13`과 잇는 키 | `v_books.isbn13`과 같은 형과 같은 검사(13자리 숫자)라 조인할 때 형을 바꾸지 않는다 |
+| class_no | text | Y | 세부 분류 번호. 받은 글자 그대로(예 813.7) | 책을 관심사로 가르는 첫 기준(번호에서 세부 카테고리로 가는 표) | 소수점과 앞자리 0이 있어 글자. 1자 이상 20자 이하 |
+| reader_code | char(1) | Y | 부가기호 첫 자리(독자 대상) | 어린이책 같은 독자 대상을 가른다 | 숫자 한 자리 |
+| form_code | char(1) | Y | 부가기호 둘째 자리(형태) | 아직 쓰지 않는다. 덤프에 있어 같이 넣는다 | 숫자 한 자리 |
+| page_count | int | Y | 쪽수 | 쪽수 조건("300쪽 이하")을 매긴다 | 양의 정수 |
+| loaded_at | timestamptz | N | 넣은 시각 | 어느 덤프로 채웠는지 가린다 | 기본 지금 시각 |
+
 ## 4. API별 접근 테이블
 
 권한 부여 범위와 장애 전파 범위 확인용이다. 조회 대상은 **전부 AI PostgreSQL 안에 있다** — BE 장애가 조회 실패로 오지 않고 복제가 멈추면 값이 갱신되지 않을 뿐이다. "AI DB 기록"은 AI Postgres에 행이 남는 것만 뜻하며, BE로 나가 BE가 저장하는 것은 3.10에 있다.
@@ -281,11 +329,14 @@ AI는 위 세 칸만 읽는다. 서버 표에는 상품명·원가 등 칸이 �
 | AI 검색 | book_embeddings, v_books(키워드 인덱스 포함), v_book_popularity | 없음 | 검색어, 커서(서명 문자열로 검증) |
 | 텍스트 임베딩 | 없음 | 없음. 응답의 벡터를 적재 파이프라인이 book_embeddings에 upsert한다 | 입력 텍스트 |
 | 챗봇 추천 | taste_profile, book_embeddings, v_books, v_book_popularity, 이력 3종(computed_at 이후분) | 없음 | 대화 원문, 추천 조건, 카드와 이유 문장, 이미지 |
-| 홈 피드 | taste_profile, book_embeddings, v_books, v_book_popularity, 이력 3종(computed_at 이후분) | 없음 | 결과 목록, 커서 |
+| 홈 피드 | taste_profile, book_embeddings, v_books, v_book_popularity, 이력 3종(computed_at 이후분) ¹ | 없음 | 결과 목록, 커서 |
 | 취향 기억 추출 | 요청의 대화와 기존 취향 | 없음. 저장은 BE | 대화 |
-| 취향 프로필 생성 | book_embeddings, v_books(이력 책의 카테고리), 이력 3종, 메모리의 카테고리·태그 사전 벡터, 요청의 온보딩·기억 | taste_profile, idempotency_records | 온보딩 원본, 취향 기억, 이력 |
+| 취향 프로필 생성 | book_embeddings, v_books(이력 책의 카테고리), 이력 3종, 메모리의 카테고리·태그 사전 벡터, 요청의 온보딩·기억 ¹ | taste_profile, idempotency_records | 온보딩 원본, 취향 기억, 이력 |
+| 대체 자리 다시 뽑기(⑨) | taste_profile, book_classes, book_embeddings, v_books, v_book_popularity | taste_profile | 없음 |
 | 쇼핑 에이전트 | 커머스 상태는 tool 조회. 후보 채점(`recommendations.candidates`)은 피드와 같은 taste_profile, book_embeddings, v_books, v_book_popularity, 이력 3종 | idempotency_records | 대화, tool 결과 |
 | 서버 상태 점검 | 구성 요소 상태 | 없음 | 없음 |
+
+¹ 기능 플래그(`interest_feed`)가 켜지면 바뀐다. 홈 피드는 추천 목록이 있으면 taste_profile의 추천 목록과 v_books만 읽는다. 취향 프로필 생성은 book_classes도 읽고, 목록을 뽑아 taste_profile의 관심사·추천 목록 칸(3.2)도 쓴다
 
 ## 5. 미확정 항목
 
